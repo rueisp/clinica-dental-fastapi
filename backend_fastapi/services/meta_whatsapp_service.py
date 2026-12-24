@@ -8,12 +8,14 @@ import time
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from config import Config
-from services.evolution_service import MENSAJES_ENVIADOS_POR_BOT
 
 logger = logging.getLogger("meta_whatsapp_service")
 
 # Caché en RAM de plantillas APPROVED por WABA (TTL: 5 minutos)
 CACHE_PLANTILLAS_META: dict[str, dict] = {}
+
+# Memoria volátil de wamids despachados por Cloud API/bot con TTL para evitar falsos ecos en Coexistencia
+MENSAJES_ENVIADOS_POR_BOT: dict[str, float] = {}
 
 
 def verificar_firma_meta(raw_body: bytes, signature_header: str | None) -> bool:
@@ -59,12 +61,27 @@ def extraer_eventos_mensaje_meta(body: dict) -> list[dict]:
 
             contacts = value.get("contacts") or []
             mapa_user_a_wa_id = {}
-            for c in contacts:
-                if isinstance(c, dict):
-                    uid = (c.get("user_id") or "").strip()
-                    wid = (c.get("wa_id") or "").strip()
-                    if uid and wid:
-                        mapa_user_a_wa_id[uid] = wid
+            mapa_perfil_contacto = {}
+            perfil_default = {"name": "", "username": ""}
+
+            for idx, c in enumerate(contacts):
+                if not isinstance(c, dict):
+                    continue
+                uid = (c.get("user_id") or "").strip()
+                wid = (c.get("wa_id") or "").strip()
+                profile = c.get("profile") if isinstance(c.get("profile"), dict) else {}
+                perfil_info = {
+                    "name": (profile.get("name") or "").strip(),
+                    "username": (profile.get("username") or "").strip().lstrip("@"),
+                }
+                if idx == 0:
+                    perfil_default = perfil_info
+                if uid and wid:
+                    mapa_user_a_wa_id[uid] = wid
+                if wid:
+                    mapa_perfil_contacto[wid] = perfil_info
+                if uid:
+                    mapa_perfil_contacto[uid] = perfil_info
 
             for msg in value.get("messages", []):
                 msg_type = msg.get("type", "")
@@ -94,12 +111,20 @@ def extraer_eventos_mensaje_meta(body: dict) -> list[dict]:
                     from_phone = (contacts[0].get("wa_id") or "").strip()
                     from_user_id = (contacts[0].get("user_id") or "").strip()
 
+                perfil = (
+                    mapa_perfil_contacto.get(from_phone)
+                    or mapa_perfil_contacto.get(from_user_id)
+                    or (perfil_default if len(contacts) == 1 else {"name": "", "username": ""})
+                )
+
                 eventos.append({
                     "phone_number_id": phone_number_id,
                     "display_phone": display_phone,
                     "message_id": msg.get("id", ""),
                     "from": from_phone,
                     "from_user_id": from_user_id,
+                    "profile_name": perfil.get("name", ""),
+                    "profile_username": perfil.get("username", ""),
                     "type": msg_type,
                     "es_audio": es_audio,
                     "texto": texto,
@@ -120,12 +145,27 @@ def extraer_ecos_coexistencia_meta(body: dict) -> list[dict]:
 
             contacts = value.get("contacts") or []
             mapa_user_a_wa_id = {}
-            for c in contacts:
-                if isinstance(c, dict):
-                    uid = (c.get("user_id") or "").strip()
-                    wid = (c.get("wa_id") or "").strip()
-                    if uid and wid:
-                        mapa_user_a_wa_id[uid] = wid
+            mapa_perfil_contacto = {}
+            perfil_default = {"name": "", "username": ""}
+
+            for idx, c in enumerate(contacts):
+                if not isinstance(c, dict):
+                    continue
+                uid = (c.get("user_id") or "").strip()
+                wid = (c.get("wa_id") or "").strip()
+                profile = c.get("profile") if isinstance(c.get("profile"), dict) else {}
+                perfil_info = {
+                    "name": (profile.get("name") or "").strip(),
+                    "username": (profile.get("username") or "").strip().lstrip("@"),
+                }
+                if idx == 0:
+                    perfil_default = perfil_info
+                if uid and wid:
+                    mapa_user_a_wa_id[uid] = wid
+                if wid:
+                    mapa_perfil_contacto[wid] = perfil_info
+                if uid:
+                    mapa_perfil_contacto[uid] = perfil_info
 
             for msg in value.get("message_echoes", []):
                 msg_type = msg.get("type", "")
@@ -160,11 +200,19 @@ def extraer_ecos_coexistencia_meta(body: dict) -> list[dict]:
                     to_phone = (contacts[0].get("wa_id") or "").strip()
                     to_user_id = (contacts[0].get("user_id") or "").strip()
 
+                perfil = (
+                    mapa_perfil_contacto.get(to_phone)
+                    or mapa_perfil_contacto.get(to_user_id)
+                    or (perfil_default if len(contacts) == 1 else {"name": "", "username": ""})
+                )
+
                 ecos.append({
                     "phone_number_id": phone_number_id,
                     "message_id": msg.get("id", ""),
                     "to": to_phone,
                     "to_user_id": to_user_id,
+                    "profile_name": perfil.get("name", ""),
+                    "profile_username": perfil.get("username", ""),
                     "type": msg_type,
                     "texto": texto,
                 })

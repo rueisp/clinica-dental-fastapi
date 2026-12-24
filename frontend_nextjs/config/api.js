@@ -84,13 +84,9 @@ export const API_ENDPOINTS = {
   ADMIN_ELIMINAR_USUARIO: (id) => `${API_BASE_URL}/api/pagos/admin/usuarios/${id}`,
   ACTUALIZAR_PERFIL: `${API_BASE_URL}/api/usuarios/me`,
   CAMBIAR_PASSWORD: `${API_BASE_URL}/api/usuarios/cambiar-password`,
-  // WhatsApp Evolution API
-  WHATSAPP_ESTADO: `${API_BASE_URL}/api/whatsapp/estado`,
-  WHATSAPP_CONECTAR: `${API_BASE_URL}/api/whatsapp/conectar`,
-  WHATSAPP_DESCONECTAR: `${API_BASE_URL}/api/whatsapp/desconectar`,
+  // WhatsApp Meta Cloud API (Tech Provider & Coexistencia)
   WHATSAPP_ENVIAR: `${API_BASE_URL}/api/whatsapp/enviar-mensaje`,
   WHATSAPP_NOTA_INTERNA: `${API_BASE_URL}/api/whatsapp/nota-interna`,
-// WhatsApp Meta Cloud API (Embedded Signup v4)
   WHATSAPP_META_ESTADO: `${API_BASE_URL}/api/whatsapp/meta/estado`,
   WHATSAPP_META_CONECTAR: `${API_BASE_URL}/api/whatsapp/meta/conectar`,
   WHATSAPP_META_DESCONECTAR: `${API_BASE_URL}/api/whatsapp/meta/desconectar`,

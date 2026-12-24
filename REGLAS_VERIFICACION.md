@@ -1,6 +1,6 @@
 # 🛡️ PROTOCOLO Y REGLAS DE AUDITORÍA: CLOUD RUN, STORAGE Y WHATSAPP
 
-Este documento contiene las directrices técnicas obligatorias para garantizar costo operativo en **$0 COP en inactividad**, seguridad estricta de credenciales, estabilidad del motor de WhatsApp (Evolution API) y consistencia en el modelo de suscripciones de **CloudentApp**.
+Este documento contiene las directrices técnicas obligatorias para garantizar costo operativo en **$0 COP en inactividad**, seguridad estricta de credenciales, estabilidad del motor de WhatsApp (Meta WhatsApp Cloud API) y consistencia en el modelo de suscripciones de **CloudentApp**.
 
 ---
 
@@ -50,17 +50,17 @@ Cada despliegue con código fuente (`--source`) genera archivos comprimidos en C
   Remove-Item -Path "temp_secret.txt" -Force
 
 
-## II. REGLAS DE WHATSAPP (EVOLUTION API V2 & MULTI-TENANT)
+## II. REGLAS DE WHATSAPP (META CLOUD API V27.0 & MULTI-TENANT)
 
-### 1. Arquitectura de Motor Dedicado (Hetzner VPS)
-* **Motor:** Evolution API v2.3.7 corriendo en contenedor Docker en VPS dedicado Hetzner.
-* **Conectividad:** WebSockets persistentes (Baileys) sin cortes por serverless. Instancias de Cloud Run de mensajería deshabilitadas (escaladas a 0).
-* **Envoltorio de Webhook V2:** El registro del webhook exige el payload con envoltorio oficial:
-  `{"webhook": {"enabled": true, "url": "https://.../api/whatsapp/webhook/evolution", "byEvents": false, "base64": false, "events": ["MESSAGES_UPSERT", "CONNECTION_UPDATE"]}}`.
+### 1. Arquitectura Oficial Tech Provider & Coexistencia
+* **Motor:** Meta WhatsApp Cloud API (`v27.0`) en modo Activo (Live), operando en paralelo con Coexistencia (`whatsapp_business_app_onboarding`). Evolution API v2 y Hetzner VPS retirados por completo.
+* **Webhook Único:** `https://dental-backend-779789369655.us-east1.run.app/api/whatsapp/webhook/meta` suscrito a `messages` y `smb_message_echoes`, con validación obligatoria de firma `X-Hub-Signature-256` (`META_APP_SECRET`).
+* **Seguridad de Credenciales:** Tokens cifrados en reposo con Fernet (`SECRET_KEY`) en la tabla `meta_whatsapp_cuentas`.
 
-### 2. Aislamiento y Direcciones Universales (LID vs JID)
-* Cada doctor opera bajo la instancia única: `doctor_<uuid_sin_guiones>`.
-* Si el mensaje entrante contiene `@lid` (privacidad de WhatsApp), preservar el identificador técnico para el despacho y almacenar el número estándar mapeado en `MAPA_LID_CACHE`.
+### 2. Aislamiento, Identificadores y Ventana de 24 Horas
+* Cada doctor opera en `historial` bajo su identificador de instancia `doctor_<uuid_con_guiones_bajos>` y su `phone_number_id` único en Meta.
+* Soporte universal de identificadores de paciente: teléfonos estándar y **BSUIDs** (`es_bsuid_meta`), preservando `contacto_nombre` y `contacto_username` en `historial`.
+* Ventana de 24h: fuera de las 24h desde el último mensaje entrante del paciente, el envío libre se bloquea y solo se permiten plantillas `UTILITY` aprobadas en Meta (`POST /api/whatsapp/meta/enviar-plantilla`).
 
 ### 3. Jerarquía Inteligente de Respuestas (3 Niveles)
 * **Nivel 1A (Supabase `chatbot`):** FAQs, promociones con afiche Cloudinary y descartes clínicos (ej: aclaración de que no se sacan cordales ni toman radiografías en sede).
@@ -68,10 +68,10 @@ Cada despliegue con código fuente (`--source`) genera archivos comprimidos en C
 * **Nivel 2 (Gemini IA `gemini-3.5-flash-lite`):** Modelo oficial ultra-rápido (<1s) y bajo costo. Política obligatoria de variantes *Lite*. Respuestas de máximo 2 líneas ancladas a fecha y hora oficial de Colombia (`America/Bogota`).
 * **Nivel 3 (Fallback):** Mensaje empático estándar informando que los doctores revisarán el caso a la brevedad.
 
-### 4. Silencio Humano y Desconexión Universal
-* **Intervención Humana:** Al responder desde la bandeja web (`/chat`), el bot entra en silencio para no interrumpir.
+### 4. Silencio Humano, Coexistencia y Desconexión Libre
+* **Intervención Humana y Ecos:** Al responder desde la bandeja web (`/chat`) o desde WhatsApp Business móvil en Coexistencia (`smb_message_echoes`), se registra en `historial` como `[Intervención Doctor/Humano]`. `MENSAJES_ENVIADOS_POR_BOT` evita falsos ecos propios.
 * **Deduplicación:** Memoria `MENSAJES_PROCESADOS` con TTL de 5 minutos (300s).
-* **Desconexión Libre:** `POST /api/whatsapp/desconectar` nunca debe exigir permisos de plan para permitir al usuario desvincular su línea en cualquier momento.
+* **Desconexión Libre:** `POST /api/whatsapp/meta/desconectar` nunca debe exigir permisos de plan para permitir al usuario desvincular su línea en cualquier momento.
 
 III. PLANES, UPGRADES Y CONSISTENCIA MULTIDIVISA
 1. Jerarquía de Planes

@@ -17,13 +17,7 @@ class Config:
 
     DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
     
-    # 2. Motor de WhatsApp (Evolution API v2 en Hetzner)
-    EVOLUTION_API_URL = os.getenv("EVOLUTION_API_URL", "").strip().rstrip("/")
-    EVOLUTION_API_KEY = os.getenv("EVOLUTION_API_KEY", "").strip()
-    WEBHOOK_URL = os.getenv(
-        "WEBHOOK_URL", 
-        "https://dental-backend-779789369655.us-east1.run.app/api/whatsapp/webhook/evolution"
-    ).strip()
+    # 2. Silencio Humano de WhatsApp (horas de pausa tras respuesta manual del doctor)
     try:
         VENTANA_SILENCIO_HORAS = int(os.getenv("VENTANA_SILENCIO_HORAS", "0"))
     except (ValueError, TypeError):

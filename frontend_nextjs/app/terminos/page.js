@@ -94,11 +94,11 @@ export default function TerminosPage() {
             {/* 📱 SECCIÓN DE INTEGRACIÓN WHATSAPP E INTELIGENCIA ARTIFICIAL */}
             <section className="bg-blue-50/50 p-6 rounded-2xl border border-blue-100">
               <h3 className="text-lg font-black text-blue-950 uppercase flex items-center gap-2">
-                📱 5. Asistente de WhatsApp, Inteligencia Artificial y Dispositivos Vinculados
+                📱 5. Asistente de WhatsApp Cloud API e Inteligencia Artificial
               </h3>
               <div className="text-blue-900 text-sm mt-2 leading-relaxed space-y-3">
                 <p>
-                  El módulo de atención automatizada opera como una extensión autorizada de la línea de WhatsApp del Usuario mediante el protocolo de dispositivos vinculados. Las credenciales de sesión pueden requerir renovación periódica mediante escaneo de código QR según los mecanismos de seguridad de WhatsApp.
+                  El módulo de atención automatizada opera a través de la API oficial de WhatsApp Business (Meta Cloud API), incluyendo la modalidad de Coexistencia cuando el Usuario vincula su aplicación móvil existente mediante autorización oficial de Meta (Embedded Signup). El Usuario autoriza de forma expresa dicha integración y conserva en todo momento el control para desvincular su línea desde CloudentApp o desde su cuenta de Meta.
                 </p>
                 <p>
                   <strong>Deslinde de Responsabilidad Clínica y Diagnóstica:</strong> El asistente virtual asistido por Inteligencia Artificial cumple un rol estrictamente administrativo, tarifario y de triaje orientativo. 

@@ -52,7 +52,7 @@ app.include_router(pacientes.router, prefix="/api/pacientes", tags=["Pacientes"]
 app.include_router(evoluciones.router, prefix="/api/evoluciones", tags=["Evoluciones"])
 app.include_router(pagos.router, prefix="/api", tags=["Pagos"])
 app.include_router(usuarios.router, prefix="/api/usuarios", tags=["Usuarios"])
-app.include_router(whatsapp.router, prefix="/api/whatsapp", tags=["WhatsApp Evolution"])
+app.include_router(whatsapp.router, prefix="/api/whatsapp", tags=["WhatsApp"])
 app.include_router(bot_config.router, prefix="/api", tags=["Configuración Bot"])
 
 @app.get("/")

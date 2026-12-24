@@ -3,8 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { authFetch, API_ENDPOINTS } from '@/config/api';
 import {
-  QrCode, CheckCircle2, RefreshCw, Smartphone,
-  LogOut, X, AlertCircle, ShieldCheck
+  RefreshCw, Smartphone, LogOut, X, AlertCircle, ShieldCheck
 } from 'lucide-react';
 
 const META_APP_ID = '951501900670517';
@@ -12,16 +11,11 @@ const META_CONFIG_ID = '2179111506301483';
 const META_GRAPH_VERSION = 'v27.0';
 
 export default function ModalConexionWhatsapp({ abierto, onCerrar }) {
-  const [estado, setEstado] = useState('cargando'); // 'cargando', 'conectado_meta', 'conectado', 'desconectado', 'esperando_qr'
+  const [estado, setEstado] = useState('cargando'); // 'cargando', 'conectado_meta', 'desconectado'
   const [metaInfo, setMetaInfo] = useState(null);
-  const [qrCode, setQrCode] = useState(null);
-  const [pairingCode, setPairingCode] = useState(null);
-  const [cargandoAccion, setCargandoAccion] = useState(false);
   const [cargandoMeta, setCargandoMeta] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
 
-  const intervalPollingRef = useRef(null);
-  const contadorPollingRef = useRef(0);
   const metaSignupRef = useRef({ waba_id: null, phone_number_id: null });
   const esCoexistenciaRef = useRef(false);
 
@@ -72,31 +66,19 @@ export default function ModalConexionWhatsapp({ abierto, onCerrar }) {
     return () => window.removeEventListener('message', handleMetaMessage);
   }, [abierto]);
 
-  // 3. Consultar estado actual (Meta primero, Evolution API en paralelo)
+  // 3. Consultar estado actual en Meta Cloud API
   const consultarEstado = async () => {
     try {
-      const [resMeta, resEvo] = await Promise.all([
-        authFetch(API_ENDPOINTS.WHATSAPP_META_ESTADO),
-        authFetch(API_ENDPOINTS.WHATSAPP_ESTADO),
-      ]);
-
+      const resMeta = await authFetch(API_ENDPOINTS.WHATSAPP_META_ESTADO);
       const dataMeta = await resMeta.json().catch(() => ({}));
-      const dataEvo = await resEvo.json().catch(() => ({}));
 
       if (resMeta.ok && dataMeta.conectado) {
         setMetaInfo(dataMeta);
         setEstado('conectado_meta');
-        setQrCode(null);
-        detenerPolling();
-      } else if (resEvo.ok && dataEvo.conectado) {
+      } else if (!resMeta.ok) {
         setMetaInfo(null);
-        setEstado('conectado');
-        setQrCode(null);
-        detenerPolling();
-      } else if (!resMeta.ok && !resEvo.ok) {
         setEstado('desconectado');
-        setErrorMsg(dataMeta.detail || dataEvo.detail || 'No se pudo verificar el estado de WhatsApp.');
-        detenerPolling();
+        setErrorMsg(dataMeta.detail || 'No se pudo verificar el estado de WhatsApp.');
       } else {
         setMetaInfo(null);
         setEstado('desconectado');
@@ -105,7 +87,6 @@ export default function ModalConexionWhatsapp({ abierto, onCerrar }) {
       console.error('[WhatsApp Modal] Error consultando estado:', err);
       setEstado('desconectado');
       setErrorMsg('Error de conexión con el servidor.');
-      detenerPolling();
     }
   };
 
@@ -210,101 +191,12 @@ export default function ModalConexionWhatsapp({ abierto, onCerrar }) {
     }
   };
 
-  // 5. Flujo Evolution API (QR en paralelo)
-  const iniciarConexion = async () => {
-    setCargandoAccion(true);
-    setErrorMsg(null);
-    try {
-      const res = await authFetch(API_ENDPOINTS.WHATSAPP_CONECTAR, { method: 'POST' });
-      const data = await res.json();
-
-      if (res.ok && data.qrcode) {
-        let base64Img = data.qrcode;
-        if (!base64Img.startsWith('data:image')) {
-          base64Img = `data:image/png;base64,${base64Img}`;
-        }
-        setQrCode(base64Img);
-        setPairingCode(data.pairingCode || null);
-        setEstado('esperando_qr');
-        iniciarPolling();
-      } else if (res.ok && data.status === 'open') {
-        setEstado('conectado');
-        detenerPolling();
-      } else {
-        setErrorMsg(data.detail || 'No se pudo generar el código QR.');
-      }
-    } catch (err) {
-      setErrorMsg('Error de conexión con el servidor.');
-    } finally {
-      setCargandoAccion(false);
-    }
-  };
-
-  const handleDesconectar = async () => {
-    if (!confirm('¿Deseas desconectar este número de WhatsApp de CloudentApp?')) return;
-
-    setCargandoAccion(true);
-    try {
-      const res = await authFetch(API_ENDPOINTS.WHATSAPP_DESCONECTAR, { method: 'POST' });
-      if (res.ok) {
-        setEstado('desconectado');
-        setQrCode(null);
-        detenerPolling();
-      }
-    } catch (err) {
-      alert('Error al desconectar');
-    } finally {
-      setCargandoAccion(false);
-    }
-  };
-
-  const iniciarPolling = () => {
-    detenerPolling();
-    contadorPollingRef.current = 0;
-    intervalPollingRef.current = setInterval(async () => {
-      try {
-        contadorPollingRef.current += 1;
-        if (contadorPollingRef.current > 30) {
-          detenerPolling();
-          setErrorMsg('El código QR ha expirado. Haz clic en "Nuevo QR" para generar uno actualizado.');
-          return;
-        }
-
-        const res = await authFetch(API_ENDPOINTS.WHATSAPP_ESTADO);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.conectado) {
-            setEstado('conectado');
-            setQrCode(null);
-            detenerPolling();
-          }
-        } else if (res.status === 401 || res.status === 403) {
-          detenerPolling();
-        }
-      } catch (e) {
-        console.error('[Polling WhatsApp]', e);
-      }
-    }, 3000);
-  };
-
-  const detenerPolling = () => {
-    if (intervalPollingRef.current) {
-      clearInterval(intervalPollingRef.current);
-      intervalPollingRef.current = null;
-    }
-    contadorPollingRef.current = 0;
-  };
-
   useEffect(() => {
     if (abierto) {
       setEstado('cargando');
       setErrorMsg(null);
       consultarEstado();
-    } else {
-      detenerPolling();
-      setQrCode(null);
     }
-    return () => detenerPolling();
   }, [abierto]);
 
   if (!abierto) return null;
@@ -387,36 +279,6 @@ export default function ModalConexionWhatsapp({ abierto, onCerrar }) {
             </div>
           )}
 
-          {estado === 'conectado' && (
-            <div className="py-6 space-y-4">
-              <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto shadow-lg shadow-green-100 animate-in zoom-in">
-                <CheckCircle2 size={36} />
-              </div>
-              <div>
-                <h4 className="font-black text-xl text-gray-900">¡WhatsApp Conectado!</h4>
-                <p className="text-xs text-gray-500 max-w-xs mx-auto mt-1 leading-relaxed">
-                  Tu número está vinculado activamente (Evolution API). Tus pacientes recibirán respuestas automáticas y podrás chatear con ellos desde la bandeja.
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-gray-100 flex gap-3">
-                <button
-                  onClick={consultarEstado}
-                  className="flex-1 py-3 bg-gray-100 hover:bg-gray-200 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <RefreshCw size={14} /> Refrescar
-                </button>
-                <button
-                  onClick={handleDesconectar}
-                  disabled={cargandoAccion}
-                  className="py-3 px-5 bg-red-50 text-red-600 hover:bg-red-100 rounded-2xl text-xs font-bold transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                >
-                  <LogOut size={14} /> Desconectar
-                </button>
-              </div>
-            </div>
-          )}
-
           {estado === 'desconectado' && (
             <div className="py-4 space-y-3">
               <div className="w-16 h-16 bg-gray-100 text-gray-400 rounded-full flex items-center justify-center mx-auto">
@@ -446,58 +308,6 @@ export default function ModalConexionWhatsapp({ abierto, onCerrar }) {
                 {cargandoMeta ? <RefreshCw size={15} className="animate-spin" /> : <Smartphone size={15} />}
                 <span>{cargandoMeta ? 'Conectando con Meta...' : 'Conectar WhatsApp Business actual (Coexistencia)'}</span>
               </button>
-
-              <div className="relative py-1">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-gray-100"></div>
-                </div>
-                <div className="relative flex justify-center text-[10px] uppercase font-bold tracking-widest">
-                  <span className="bg-white px-3 text-gray-400">o respaldo QR</span>
-                </div>
-              </div>
-
-              <button
-                onClick={iniciarConexion}
-                disabled={cargandoAccion}
-                className="w-full py-3 bg-gray-100 text-gray-800 rounded-2xl font-bold text-xs hover:bg-gray-200 transition-all disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {cargandoAccion ? <RefreshCw size={14} className="animate-spin" /> : <QrCode size={14} />}
-                <span>{cargandoAccion ? 'Generando QR...' : 'Vincular WhatsApp por QR (Evolution API)'}</span>
-              </button>
-            </div>
-          )}
-
-          {estado === 'esperando_qr' && qrCode && (
-            <div className="space-y-4">
-              <div className="bg-gray-50 p-4 rounded-3xl border border-gray-100 inline-block">
-                <img src={qrCode} alt="Código QR de WhatsApp" className="w-64 h-64 mx-auto rounded-2xl shadow-md" />
-              </div>
-
-              <div className="space-y-1">
-                <p className="text-xs font-black text-gray-900 uppercase tracking-widest">
-                  Escanea desde tu WhatsApp
-                </p>
-                <p className="text-[11px] text-gray-400">
-                  Abre WhatsApp &gt; Ajustes &gt; Dispositivos vinculados &gt; Vincular un dispositivo.
-                </p>
-              </div>
-
-              {pairingCode && (
-                <div className="bg-blue-50 text-blue-800 p-3 rounded-2xl text-xs font-mono font-bold">
-                  Código de emparejamiento: {pairingCode}
-                </div>
-              )}
-
-              <div className="flex justify-center gap-3 pt-2">
-                <button
-                  onClick={iniciarConexion}
-                  disabled={cargandoAccion}
-                  className="py-2.5 px-4 bg-gray-100 text-gray-700 hover:bg-gray-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-                >
-                  <RefreshCw size={12} className={cargandoAccion ? 'animate-spin' : ''} />
-                  <span>Nuevo QR</span>
-                </button>
-              </div>
             </div>
           )}
         </div>

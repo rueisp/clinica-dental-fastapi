@@ -92,7 +92,7 @@ export default function PrivacidadPage() {
               <strong> Google Cloud Platform</strong> (cómputo e IA), 
               <strong> Supabase</strong> (base de datos transaccional), 
               <strong> Cloudinary</strong> (almacenamiento seguro de imágenes) y 
-              <strong> Hetzner Online GmbH</strong> (servidor dedicado para la pasarela de WhatsApp). 
+              <strong> Meta Platforms, Inc.</strong> (pasarela oficial de WhatsApp Cloud API). 
               El usuario conserva el derecho de descargar una copia de seguridad completa en Excel en cualquier momento. 
               Los datos se conservan mientras la cuenta esté activa y hasta 60 días adicionales tras la cancelación 
               para garantizar la portabilidad y recuperación de la información.

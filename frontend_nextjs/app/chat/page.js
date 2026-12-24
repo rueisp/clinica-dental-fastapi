@@ -8,7 +8,7 @@ import AuthGuard from '@/components/AuthGuard';
 import { useUser } from '@/context/UserContext';
 import { 
   Send, Bot, User, Phone, Search, ArrowLeft, ExternalLink, 
-  MessageSquare, CheckCheck, RefreshCw, Bell, QrCode,
+  MessageSquare, CheckCheck, RefreshCw, Bell, Smartphone,
   ChevronLeft, ChevronRight, Lock, Clock, FileText, X, AlertCircle
 } from 'lucide-react';
 import Link from 'next/link';
@@ -73,7 +73,7 @@ function ChatContent() {
   const [modoNotaInterna, setModoNotaInterna] = useState(false);
   const [soloNotasInternas, setSoloNotasInternas] = useState(false);
 
-  const [motorWhatsapp, setMotorWhatsapp] = useState(null); // 'meta' | 'evolution' | null
+  const [motorWhatsapp, setMotorWhatsapp] = useState(null); // 'meta' | null
   const [ventanaApi, setVentanaApi] = useState(null);
   const [cargandoVentana, setCargandoVentana] = useState(false);
   const [ahoraMs, setAhoraMs] = useState(() => Date.now());
@@ -93,6 +93,17 @@ function ChatContent() {
   const finMensajesRef = useRef(null);
   const pacientesMapRef = useRef({});
 
+  const esBsuidOLid = (valor) => {
+    const v = String(valor || '').trim();
+    return /^[A-Za-z]{2}\./.test(v) || v.includes('@');
+  };
+
+  const formatearIdentificadorChat = (valor) => {
+    const v = String(valor || '').trim();
+    if (!v) return '';
+    return esBsuidOLid(v) ? v : `+${v}`;
+  };
+
   // 1. Permisos de notificación
   const solicitarPermisoNotificaciones = async () => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
@@ -105,7 +116,7 @@ function ChatContent() {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (Notification.permission !== 'granted') return;
 
-    const titulo = nombrePaciente ? `🔔 ${nombrePaciente}` : `🔔 WhatsApp: +${numero}`;
+    const titulo = nombrePaciente ? `🔔 ${nombrePaciente}` : `🔔 WhatsApp: ${formatearIdentificadorChat(numero)}`;
     const opciones = {
       body: texto,
       icon: '/apple-touch-icon.png',
@@ -251,7 +262,9 @@ function ChatContent() {
 
           if (esMensajePaciente) {
             const pacienteInfo = pacientesMapRef.current[num] || pacientesMapRef.current[num.replace(/^57/, '')];
-            const nombreMostrar = pacienteInfo ? `${pacienteInfo.nombres} ${pacienteInfo.apellidos || ''}` : null;
+            const nombreMostrar = pacienteInfo
+              ? `${pacienteInfo.nombres} ${pacienteInfo.apellidos || ''}`.trim()
+              : (nuevaFila.contacto_nombre || (nuevaFila.contacto_username ? `@${nuevaFila.contacto_username}` : null));
             lanzarNotificacionNativa(num, nuevaFila.mensaje_paciente, nombreMostrar);
           }
         }
@@ -339,7 +352,9 @@ const consultarVentanaChat = async (numero) => {
     setPlantillaSeleccionada(tpl);
     setErrorPlantilla(null);
     const infoPac = chatActivo ? (pacientesMap[chatActivo] || pacientesMap[chatActivo.replace(/^57/, '')]) : null;
-    const nombrePac = infoPac ? `${infoPac.nombres} ${infoPac.apellidos || ''}`.trim() : '';
+    const msgsChat = chatActivo ? (conversaciones[chatActivo] || []) : [];
+    const waNombreFallback = [...msgsChat].reverse().find((m) => m.contacto_nombre)?.contacto_nombre || '';
+    const nombrePac = infoPac ? `${infoPac.nombres} ${infoPac.apellidos || ''}`.trim() : waNombreFallback;
     const consultorio = (user?.nombre_consultorio || '').trim();
 
     const iniciales = {};
@@ -469,12 +484,25 @@ const consultarVentanaChat = async (numero) => {
     const cantidadNotas = msgs.filter(
       (m) => Boolean(m.is_internal) || m.mensaje_paciente === '[Nota Interna]'
     ).length;
+    let whatsappNombre = '';
+    let whatsappUsername = '';
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (!whatsappNombre && msgs[i].contacto_nombre) {
+        whatsappNombre = String(msgs[i].contacto_nombre).trim();
+      }
+      if (!whatsappUsername && msgs[i].contacto_username) {
+        whatsappUsername = String(msgs[i].contacto_username).trim().replace(/^@/, '');
+      }
+      if (whatsappNombre && whatsappUsername) break;
+    }
     return {
       numero,
       mensajes: msgs,
       ultimoTexto: esUltimoInterno ? `🔒 Nota interna: ${textoBase}` : textoBase,
       fechaUltimo: ultimoMensaje.created_at,
       paciente: infoPaciente,
+      whatsappNombre,
+      whatsappUsername,
       cantidadNotas
     };
   }).sort((a, b) => new Date(b.fechaUltimo) - new Date(a.fechaUltimo));
@@ -484,7 +512,14 @@ const consultarVentanaChat = async (numero) => {
     const nombres = c.paciente?.nombres || '';
     const apellidos = c.paciente?.apellidos || '';
     const nombreCompleto = `${nombres} ${apellidos}`.toLowerCase();
-    return c.numero.includes(term) || nombreCompleto.includes(term);
+    const waNombre = (c.whatsappNombre || '').toLowerCase();
+    const waUser = (c.whatsappUsername || '').toLowerCase();
+    return (
+      c.numero.toLowerCase().includes(term) ||
+      nombreCompleto.includes(term) ||
+      waNombre.includes(term) ||
+      waUser.includes(term)
+    );
   });
 
   const totalPaginas = Math.max(1, Math.ceil(chatsFiltrados.length / ITEMS_POR_PAGINA));
@@ -569,7 +604,7 @@ const consultarVentanaChat = async (numero) => {
               className="p-2.5 bg-green-500 hover:bg-green-600 text-white rounded-xl transition-all flex items-center gap-2 text-xs font-bold shadow-sm shadow-green-100 cursor-pointer"
               title="Estado / Vincular WhatsApp"
             >
-              <QrCode size={14} />
+              <Smartphone size={14} />
               <span className="hidden sm:inline">Vincular WhatsApp</span>
             </button>
 
@@ -626,9 +661,9 @@ const consultarVentanaChat = async (numero) => {
               ) : (
                 chatsPaginados.map((item) => {
                   const esActivo = item.numero === chatActivo;
-                  const nombreMostrar = item.paciente 
-                    ? `${item.paciente.nombres} ${item.paciente.apellidos || ''}`
-                    : `+${item.numero}`;
+                  const nombreMostrar = item.paciente
+                    ? `${item.paciente.nombres} ${item.paciente.apellidos || ''}`.toLowerCase()
+                    : (item.whatsappNombre || (item.whatsappUsername ? `@${item.whatsappUsername}` : formatearIdentificadorChat(item.numero)));
 
                   return (
                     <div
@@ -646,8 +681,8 @@ const consultarVentanaChat = async (numero) => {
 
                       <div className="flex-1 min-w-0">
                         <div className="flex justify-between items-baseline mb-0.5 gap-2">
-                          <h4 className="font-bold text-sm text-gray-900 truncate capitalize">
-                            {nombreMostrar.toLowerCase()}
+                          <h4 className={`font-bold text-sm text-gray-900 truncate ${item.paciente ? 'capitalize' : ''}`}>
+                            {nombreMostrar}
                           </h4>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {item.cantidadNotas > 0 && (
@@ -719,15 +754,17 @@ const consultarVentanaChat = async (numero) => {
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h3 className="font-black text-base text-gray-900 capitalize truncate">
-                          {chatActivoInfo?.paciente 
+                        <h3 className={`font-black text-base text-gray-900 truncate ${chatActivoInfo?.paciente ? 'capitalize' : ''}`}>
+                          {chatActivoInfo?.paciente
                             ? `${chatActivoInfo.paciente.nombres} ${chatActivoInfo.paciente.apellidos || ''}`.toLowerCase()
-                            : `+${chatActivo}`}
+                            : (chatActivoInfo?.whatsappNombre || (chatActivoInfo?.whatsappUsername ? `@${chatActivoInfo.whatsappUsername}` : formatearIdentificadorChat(chatActivo)))}
                         </h3>
                         <span className="w-2 h-2 rounded-full bg-green-500 shrink-0"></span>
                       </div>
                       <p className="text-xs text-gray-400 font-mono font-bold truncate">
-                        +{chatActivo}
+                        {formatearIdentificadorChat(chatActivo)}
+                        {chatActivoInfo?.whatsappUsername ? ` · @${chatActivoInfo.whatsappUsername}` : ''}
+                        {!chatActivoInfo?.paciente && chatActivoInfo?.whatsappNombre ? ' · Sin ficha clínica' : ''}
                       </p>
                     </div>
                   </div>
@@ -1010,8 +1047,8 @@ const consultarVentanaChat = async (numero) => {
                 </div>
                 <div>
                   <h3 className="text-base font-black tracking-tight">Enviar Plantilla Aprobada (Meta)</h3>
-                  <p className="text-[11px] text-gray-400 font-bold uppercase tracking-wider">
-                    Destinatario: +{chatActivo}
+                  <p className="text-[11px] text-gray-400 font-bold tracking-wider">
+                    DESTINATARIO: {formatearIdentificadorChat(chatActivo)}
                   </p>
                 </div>
               </div>

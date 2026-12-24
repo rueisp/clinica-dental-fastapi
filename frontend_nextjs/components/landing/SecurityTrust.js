@@ -10,8 +10,8 @@ export default function SecurityTrust() {
     },
     {
       icon: <Smartphone className="w-7 h-7 text-green-400" />,
-      title: "Conexión WhatsApp Segura & Transparente",
-      desc: "CloudentApp opera como una extensión segura de tu propio WhatsApp mediante dispositivos vinculados. Tus datos clínicos permanecen protegidos y bajo tu control total. Si la sesión requiere renovación periódica por seguridad de WhatsApp, verás una alerta en tu panel para reconectarla en 1 solo clic."
+      title: "Conexión WhatsApp Segura & Oficial",
+      desc: "CloudentApp se conecta directamente mediante la API oficial de WhatsApp Business (Meta Cloud API) y modo Coexistencia autorizado. Tus credenciales se almacenan cifradas, tus datos clínicos permanecen bajo tu control total y puedes desvincular tu línea en 1 solo clic."
     },
     {
       icon: <FileSpreadsheet className="w-7 h-7 text-emerald-400" />,

@@ -346,7 +346,9 @@ async def registrar_historial_db(
     mensaje: str,
     respuesta: str,
     instance: str = None,
-    is_internal: bool = False
+    is_internal: bool = False,
+    contacto_nombre: str = None,
+    contacto_username: str = None
 ) -> bool:
     url = f"{Config.SUPABASE_URL}/rest/v1/historial"
     payload = {
@@ -357,6 +359,10 @@ async def registrar_historial_db(
     }
     if instance:
         payload["instance"] = str(instance)
+    if contacto_nombre and str(contacto_nombre).strip():
+        payload["contacto_nombre"] = str(contacto_nombre).strip()[:150]
+    if contacto_username and str(contacto_username).strip():
+        payload["contacto_username"] = str(contacto_username).strip().lstrip("@")[:100]
 
     async with cliente_http_sesion(timeout=5.0) as client:
         try:
