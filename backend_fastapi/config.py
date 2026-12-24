@@ -40,6 +40,13 @@ class Config:
     TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
     CHAT_ID = os.getenv("CHAT_ID", "").strip()
 
+    # 6. Meta WhatsApp Cloud API (Tech Provider)
+    META_APP_ID = os.getenv("META_APP_ID", "").strip()
+    META_APP_SECRET = os.getenv("META_APP_SECRET", "").strip()
+    META_CONFIG_ID = os.getenv("META_CONFIG_ID", "").strip()
+    META_WEBHOOK_VERIFY_TOKEN = os.getenv("META_WEBHOOK_VERIFY_TOKEN", "").strip()
+    META_GRAPH_VERSION = os.getenv("META_GRAPH_VERSION", "v27.0").strip()
+
 def init_cloudinary():
     """Inicializa la configuración global de Cloudinary forzando URLs seguras HTTPS"""
     cloudinary.config(

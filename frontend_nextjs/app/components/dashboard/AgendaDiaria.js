@@ -9,9 +9,9 @@ import { useUser } from '@/context/UserContext';
 
 const AgendaDiaria = memo(function AgendaDiaria({ fecha, citasExternas, loading }) {
   const router = useRouter();
-  const { user } = useUser();
+  const { user, loading: userLoading } = useUser();
 
-  const planVencido = !user?.is_admin && (
+  const planVencido = !userLoading && user && !user?.is_admin && (
     !user?.plan_info || 
     user?.plan_info?.status !== 'active' || 
     user?.plan_info?.dias_restantes <= 0
@@ -59,16 +59,24 @@ const AgendaDiaria = memo(function AgendaDiaria({ fecha, citasExternas, loading 
       return;
     }
 
-    // 2. Obtener fecha de hoy en formato YYYY-MM-DD
+    // 2. Validación de teléfono para WhatsApp (evita enlaces rotos wa.me/57)
+    const telLimpio = telefono?.replace(/\D/g, '') || '';
+    if (!telLimpio || telLimpio.length < 7) {
+      alert('⚠️ El paciente no tiene un número telefónico válido para WhatsApp.');
+      return;
+    }
+
+    // 3. Obtener fecha de hoy en formato YYYY-MM-DD
     const hoyStr = getFechaHoyLocal();
     
-    // 3. Calcular fecha de mañana de forma segura
+    // 4. Calcular fecha de mañana de forma segura
     const [year, month, day] = hoyStr.split('-').map(Number);
     const mananaObj = new Date(year, month - 1, day + 1);
     const mananaStr = `${mananaObj.getFullYear()}-${String(mananaObj.getMonth() + 1).padStart(2, '0')}-${String(mananaObj.getDate()).padStart(2, '0')}`;
 
-    // 4. Determinar el conector temporal dinámico
-    let conectorTemporal = `el día ${fecha.split('-').reverse().join('/')}`;
+    // 5. Determinar el conector temporal dinámico de forma segura
+    const fechaVisual = fecha ? fecha.split('-').reverse().join('/') : '';
+    let conectorTemporal = `el día ${fechaVisual}`;
     
     if (fecha === hoyStr) {
       conectorTemporal = "el día de hoy";
@@ -76,22 +84,23 @@ const AgendaDiaria = memo(function AgendaDiaria({ fecha, citasExternas, loading 
       conectorTemporal = "mañana";
     }
 
-    // 5. Formatear el nombre del paciente
-    const nombreFormateado = nombre
+    // 6. Formatear el nombre del paciente y la hora limpia (sin segundos)
+    const nombreFormateado = (nombre || 'Paciente')
       .toLowerCase()
       .split(' ')
       .filter(Boolean)
       .map(palabra => palabra.charAt(0).toUpperCase() + palabra.slice(1))
       .join(' ');
 
-    // 6. Construir el mensaje personalizado
-    const mensaje = `Hola ${nombreFormateado}, te recordamos tu cita odontológica ${conectorTemporal} a las ${hora}. Me confirmas por favor si puedes asistir.`;
+    const horaFormateada = (hora || '').substring(0, 5);
+
+    // 7. Construir el mensaje personalizado
+    const mensaje = `Hola ${nombreFormateado}, te recordamos tu cita odontológica ${conectorTemporal} a las ${horaFormateada}. Me confirmas por favor si puedes asistir.`;
     
-    // 7. Lógica inteligente de teléfono
-    const telLimpio = telefono?.replace(/\D/g, '') || '';
+    // 8. Prefijo de país seguro y apertura protegida contra tabnabbing
     const telFinal = (telefono?.startsWith('+') || telLimpio.startsWith('57')) ? telLimpio : `57${telLimpio}`;
 
-    window.open(`https://wa.me/${telFinal}?text=${encodeURIComponent(mensaje)}`, '_blank');
+    window.open(`https://wa.me/${telFinal}?text=${encodeURIComponent(mensaje)}`, '_blank', 'noopener,noreferrer');
   };
 
   return (

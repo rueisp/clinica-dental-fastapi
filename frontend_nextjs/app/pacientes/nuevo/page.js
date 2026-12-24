@@ -11,37 +11,57 @@ import { Lock } from 'lucide-react'; // Importamos icono de bloqueo
 import { useUser } from '@/context/UserContext';
 import AuthGuard from '@/components/AuthGuard';
 
-function NuevoPacienteForm() { // Cambiado de "export default function NuevoPaciente()" a "function NuevoPacienteForm()"
+function NuevoPacienteForm() {
   const router = useRouter();
-  const searchParams = useSearchParams(); // Inicializado para leer la URL
+  const searchParams = useSearchParams();
   const dentigramaRef = useRef();
+  const alertaEmitidaRef = useRef(false);
+  const yaPrecargadoRef = useRef(false);
   
-  const citaId = searchParams.get('cita_id'); // Extraemos el ID de la cita si viene en la URL
+  const citaId = searchParams.get('cita_id');
   const { user, loading: userLoading } = useUser();
-  const planVencido = !user?.is_admin && (
-    !user?.plan_info || 
-    user?.plan_info?.status !== 'active' || 
-    user?.plan_info?.dias_restantes <= 0
+  const [saving, setSaving] = useState(false);
+
+  const planVencido = Boolean(
+    !userLoading &&
+    user &&
+    !user?.is_admin &&
+    (!user?.plan_info ||
+      user?.plan_info?.status !== 'active' ||
+      user?.plan_info?.dias_restantes <= 0)
   );
 
   useEffect(() => {
-    if (!userLoading && planVencido) {
+    if (planVencido && !alertaEmitidaRef.current) {
+      alertaEmitidaRef.current = true;
       alert('⚠️ Tu plan ha expirado. Por favor, renueva tu suscripción para registrar nuevos pacientes.');
       router.replace('/planes');
     }
-  }, [planVencido, userLoading, router]);
+  }, [planVencido, router]);
   
-  // ✅ ESTADO DE PERMISOS (Con bypass para Administrador)
-  const [canUseOdontogram, setCanUseOdontogram] = useState(true);
+  // --- ESTADOS DE PERMISOS (Gating seguro por defecto en false) ---
+  const [canUseOdontogram, setCanUseOdontogram] = useState(false);
   const [modalOdontograma, setModalOdontograma] = useState(false);
 
   useEffect(() => {
-    const isAdmin = localStorage.getItem('is_admin') === 'true' || user?.is_admin;
-    if (isAdmin) {
+    if (user?.is_admin) {
       setCanUseOdontogram(true);
-    } else {
-      const perms = JSON.parse(localStorage.getItem('user_permissions') || '{}');
-      if (perms.can_use_odontogram !== undefined) setCanUseOdontogram(perms.can_use_odontogram);
+      return;
+    }
+
+    if (user?.permissions?.can_use_odontogram !== undefined) {
+      setCanUseOdontogram(Boolean(user.permissions.can_use_odontogram));
+      return;
+    }
+
+    try {
+      const permsRaw = localStorage.getItem('user_permissions');
+      const perms = permsRaw ? JSON.parse(permsRaw) : {};
+      if (perms?.can_use_odontogram !== undefined) {
+        setCanUseOdontogram(Boolean(perms.can_use_odontogram));
+      }
+    } catch (_) {
+      setCanUseOdontogram(false);
     }
   }, [user]);
 
@@ -56,18 +76,21 @@ function NuevoPacienteForm() { // Cambiado de "export default function NuevoPaci
   const [imagenFile, setImagenFile] = useState(null);
   const [imagenPreview, setImagenPreview] = useState(null);
 
-  // --- NUEVO: Efecto para precargar los datos de la cita si vienen en la URL ---
+  // --- Precarga segura de datos de la cita (una sola vez sin pisar cambios manuales) ---
   useEffect(() => {
+    if (yaPrecargadoRef.current) return;
+
     const nombres = searchParams.get('nombres') || '';
     const apellidos = searchParams.get('apellidos') || '';
     const telefono = searchParams.get('telefono') || '';
 
     if (nombres || apellidos || telefono) {
+      yaPrecargadoRef.current = true;
       setFormData(prev => ({
         ...prev,
-        nombres,
-        apellidos,
-        telefono
+        nombres: prev.nombres || nombres,
+        apellidos: prev.apellidos || apellidos,
+        telefono: prev.telefono || telefono
       }));
     }
   }, [searchParams]);
@@ -90,6 +113,8 @@ function NuevoPacienteForm() { // Cambiado de "export default function NuevoPaci
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (saving) return;
+
     // 1. Candado de seguridad para plan vencido
     if (planVencido) {
       alert('⚠️ Tu plan ha expirado. Por favor, renueva tu suscripción para registrar nuevos pacientes.');
@@ -97,33 +122,37 @@ function NuevoPacienteForm() { // Cambiado de "export default function NuevoPaci
       return;
     }
     
-    // 2. Solo exportamos dentigrama si tenemos permiso
-    let dentigramaBase64 = null;
-    if (canUseOdontogram && dentigramaRef.current) {
-        dentigramaBase64 = await dentigramaRef.current.exportar();
-    }
-    
-    const submitData = new FormData();
-    const textFields = Object.keys(formData);
-    
-    textFields.forEach(field => {
-      if (formData[field]) {
-        let valor = formData[field];
-        
-        // Convertir fecha_nacimiento de DD/MM/YYYY a YYYY-MM-DD para el backend
-        if (field === 'fecha_nacimiento' && typeof valor === 'string' && valor.includes('/')) {
-          const [dia, mes, anio] = valor.split('/');
-          valor = `${anio}-${mes}-${dia}`;
-        }
-        
-        submitData.append(field, valor);
-      }
-    });
-    
-    if (dentigramaBase64) submitData.append('dentigrama_canvas', dentigramaBase64);
-    if (imagenFile) submitData.append('imagen_perfil', imagenFile);
-    
+    setSaving(true);
+
     try {
+      // 2. Solo exportamos dentigrama si tenemos permiso
+      let dentigramaBase64 = null;
+      if (canUseOdontogram && dentigramaRef.current) {
+        dentigramaBase64 = await dentigramaRef.current.exportar();
+      }
+      
+      const submitData = new FormData();
+      const textFields = Object.keys(formData);
+      
+      textFields.forEach(field => {
+        if (field === 'dentigrama_canvas') return;
+
+        if (formData[field] !== undefined && formData[field] !== null && formData[field] !== '') {
+          let valor = formData[field];
+          
+          // Convertir fecha_nacimiento de DD/MM/YYYY a YYYY-MM-DD garantizando padding de 2 dígitos
+          if (field === 'fecha_nacimiento' && typeof valor === 'string' && valor.includes('/')) {
+            const [dia, mes, anio] = valor.split('/');
+            valor = `${anio}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;
+          }
+          
+          submitData.append(field, String(valor));
+        }
+      });
+      
+      if (dentigramaBase64) submitData.append('dentigrama_canvas', dentigramaBase64);
+      if (imagenFile) submitData.append('imagen_perfil', imagenFile);
+      
       const response = await authFetch(`${API_BASE_URL}/api/pacientes/`, {
         method: 'POST',
         body: submitData
@@ -133,34 +162,45 @@ function NuevoPacienteForm() { // Cambiado de "export default function NuevoPaci
         const data = await response.json();
         const nuevoPacienteId = data.paciente_id;
 
-        // Si venimos de una cita, la vinculamos automáticamente en segundo plano
-        if (citaId) {
+        // Si venimos de una cita, la vinculamos automáticamente
+        if (citaId && nuevoPacienteId) {
           try {
-            await authFetch(`${API_BASE_URL}/api/citas/${citaId}`, {
+            const resCita = await authFetch(`${API_BASE_URL}/api/citas/${citaId}`, {
               method: 'PUT',
               body: JSON.stringify({ paciente_id: nuevoPacienteId })
             });
+            if (!resCita.ok) {
+              console.warn("No se pudo vincular la cita con el nuevo paciente automáticamente.");
+            }
           } catch (err) {
             console.error("Error al vincular la cita con el paciente:", err);
           }
         }
 
-        router.push(`/pacientes/${nuevoPacienteId}`);
+        alert('✅ Paciente registrado correctamente');
+
+        if (nuevoPacienteId) {
+          router.push(`/pacientes/${nuevoPacienteId}`);
+        } else {
+          router.push('/pacientes');
+        }
       } else {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
         alert(errorData.detail || 'No se pudo registrar el paciente');
       }
     } catch (error) {
       alert('Error de conexión');
+    } finally {
+      setSaving(false);
     }
   };
     
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <form id="form-registrar-paciente" onSubmit={handleSubmit}>
-        <HeaderPaciente modo="registrar" />
+        <HeaderPaciente modo="registrar" saving={saving} />
         
-        <TarjetaInfoPaciente 
+        <TarjetaInfoPaciente
           modo="registrar"
           formData={formData}
           onChange={handleChange}

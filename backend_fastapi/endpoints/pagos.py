@@ -233,21 +233,33 @@ async def listar_pagos(
     current_user: Usuario = Depends(get_current_user)
 ):
     # 1. Consulta base filtrada por el odontólogo
-    query = select(PagoClinico).where(PagoClinico.odontologo_id == current_user.id)
+    condiciones = [PagoClinico.odontologo_id == current_user.id]
     
     # 2. FILTRO SQL: Solo traer el mes y año solicitado
     if mes and anio:
-        query = query.where(extract('month', PagoClinico.fecha) == mes)
-        query = query.where(extract('year', PagoClinico.fecha) == anio)
+        condiciones.append(extract('month', PagoClinico.fecha) == mes)
+        condiciones.append(extract('year', PagoClinico.fecha) == anio)
     
-    # 3. CONTEO TOTAL: Antes de recortar por página
-    count_query = select(func.count()).select_from(query.subquery())
-    total_result = await db.execute(count_query)
-    total_count = total_result.scalar() or 0
+    # 3. CONTEO Y RECAUDACIÓN TOTAL DEL MES: En un solo viaje SQL optimizado
+    stats_query = select(
+        func.count(PagoClinico.id),
+        func.coalesce(func.sum(PagoClinico.monto), 0)
+    ).where(*condiciones)
     
-    # 4. PAGINACIÓN: Aplicar orden y límites
+    stats_result = await db.execute(stats_query)
+    row_stats = stats_result.first()
+    total_count = row_stats[0] if row_stats else 0
+    total_monto = float(row_stats[1]) if row_stats else 0.0
+    
+    # 4. PAGINACIÓN: Aplicar orden y límites sobre la consulta base
     offset = (page - 1) * per_page
-    query = query.order_by(PagoClinico.fecha.desc(), PagoClinico.id.desc()).offset(offset).limit(per_page)
+    query = (
+        select(PagoClinico)
+        .where(*condiciones)
+        .order_by(PagoClinico.fecha.desc(), PagoClinico.id.desc())
+        .offset(offset)
+        .limit(per_page)
+    )
     
     result = await db.execute(query)
     pagos_db = result.scalars().all()
@@ -279,6 +291,7 @@ async def listar_pagos(
 
     return {
         "total": total_count,
+        "total_monto": total_monto,
         "pagos": pagos_list,
         "total_pages": (total_count + per_page - 1) // per_page
     }
@@ -628,8 +641,9 @@ async def obtener_resumen_usuarios(
 
         respuesta.append({
             "id": str(user.id),
-            "nombre": f"{user.nombres} {user.apellidos}".strip(),
+            "nombre": f"{user.nombres} {user.apellidos or ''}".strip(),
             "email": user.email,
+            "is_admin": user.is_admin,
             "plan_actual": sub.plan_type if sub else "Sin Plan",
             "estado": estado_dinamico,
             "vence": sub.current_period_end.strftime('%d/%m/%Y') if sub.current_period_end else "N/A",

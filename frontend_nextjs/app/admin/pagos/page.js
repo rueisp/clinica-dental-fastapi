@@ -27,6 +27,7 @@ export default function AdminDashboard() {
     const [palabraConfirmar, setPalabraConfirmar] = useState('');
     const [eliminandoDoctor, setEliminandoDoctor] = useState(false);
     const [filaSeleccionada, setFilaSeleccionada] = useState(null);
+    const [procesandoId, setProcesandoId] = useState(null);
 
     // Resetea la página a 1 si el usuario escribe en el buscador
     useEffect(() => {
@@ -40,6 +41,15 @@ export default function AdminDashboard() {
             router.replace('/dashboard');
         }
     }, [user, userLoading, router]);
+
+    // Apertura segura de comprobantes contra tabnabbing y URLs maliciosas
+    const abrirComprobante = (url) => {
+        if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
+            window.open(url, '_blank', 'noopener,noreferrer');
+        } else {
+            alert('El comprobante no tiene una URL válida.');
+        }
+    };
 
     const cargarDatos = async () => {
         setLoading(true);
@@ -62,7 +72,9 @@ export default function AdminDashboard() {
     useEffect(() => { cargarDatos(); }, []);
 
     const handleAprobar = async (id) => {
+        if (procesandoId) return;
         if (!confirm("¿Confirmas que el dinero está en tu cuenta?")) return;
+        setProcesandoId(id);
         try {
             const res = await authFetch(API_ENDPOINTS.APROBAR_PAGO(id), { method: 'POST' });
             const data = await res.json().catch(() => ({}));
@@ -75,11 +87,15 @@ export default function AdminDashboard() {
             }
         } catch (err) {
             alert("Error de conexión al activar el pago.");
+        } finally {
+            setProcesandoId(null);
         }
     };
 
     const handleRechazar = async (id) => {
+        if (procesandoId) return;
         if (!confirm("¿Deseas rechazar este pago? El doctor podrá intentar reportar de nuevo.")) return;
+        setProcesandoId(id);
         try {
             const res = await authFetch(API_ENDPOINTS.RECHAZAR_PAGO(id), { method: 'POST' });
             const data = await res.json().catch(() => ({}));
@@ -92,16 +108,18 @@ export default function AdminDashboard() {
             }
         } catch (err) {
             alert("Error de conexión al procesar el rechazo.");
+        } finally {
+            setProcesandoId(null);
         }
     };
 
-    // Filtrar usuarios por búsqueda
-    const usuariosFiltrados = usuarios.filter(u => 
-        u.nombre.toLowerCase().includes(busqueda.toLowerCase()) || 
-        u.email.toLowerCase().includes(busqueda.toLowerCase())
-    );
-
-    
+    // Filtrar usuarios por búsqueda con blindaje contra valores nulos
+    const usuariosFiltrados = usuarios.filter(u => {
+        const q = busqueda.toLowerCase();
+        const nom = (u.nombre || '').toLowerCase();
+        const em = (u.email || '').toLowerCase();
+        return nom.includes(q) || em.includes(q);
+    });
 
     const handleEliminarDoctor = async () => {
         if (!doctorAEliminar || palabraConfirmar.trim().toUpperCase() !== 'ELIMINAR') return;
@@ -132,11 +150,20 @@ export default function AdminDashboard() {
     const inicio = (paginaActual - 1) * ITEMS_POR_PAGINA;
     const usuariosPaginados = usuariosFiltrados.slice(inicio, inicio + ITEMS_POR_PAGINA);
 
+    // Reajustar la página si tras una eliminación la página actual queda vacía
+    useEffect(() => {
+        if (paginaActual > totalPaginas) {
+            setPaginaActual(totalPaginas);
+        }
+    }, [totalPaginas, paginaActual]);
+
     if (loading) return (
-        <div className="flex flex-col items-center justify-center min-h-screen gap-4">
-            <div className="w-12 h-12 border-4 border-purple-600 border-t-transparent rounded-full animate-spin"></div>
-            <p className="font-black text-purple-600 animate-pulse uppercase tracking-widest text-xs">Accediendo a la bóveda...</p>
-        </div>
+        <AuthGuard>
+            <div className="flex flex-col items-center justify-center min-h-screen gap-4">
+                <div className="w-12 h-12 border-4 border-purple-600 border-t-transparent rounded-full animate-spin"></div>
+                <p className="font-black text-purple-600 animate-pulse uppercase tracking-widest text-xs">Accediendo a la bóveda...</p>
+            </div>
+        </AuthGuard>
     );
 
     return (
@@ -191,7 +218,9 @@ export default function AdminDashboard() {
                                             </div>
                                             <div className="text-right">
                                                 <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Monto a Validar</p>
-                                                <p className="font-black text-green-600 text-3xl">${item.pago.monto.toLocaleString()}</p>
+                                                <p className="font-black text-green-600 text-3xl">
+                                                    ${Number(item.pago.monto || 0).toLocaleString('es-CO')}
+                                                </p>
                                             </div>
                                         </div>
 
@@ -211,32 +240,34 @@ export default function AdminDashboard() {
                                                 <p className="text-[10px] font-black text-gray-400 uppercase mb-1">Fecha de Reporte</p>
                                                 <div className="flex items-center gap-2 text-sm font-bold text-gray-700">
                                                     <Clock size={14} />
-                                                    {new Date(item.pago.fecha_reporte).toLocaleString()}
+                                                    {item.pago.fecha_reporte ? new Date(item.pago.fecha_reporte).toLocaleString() : 'N/A'}
                                                 </div>
                                             </div>
                                         </div>
 
                                         <div className="flex gap-4">
                                             <button 
-                                                onClick={() => window.open(item.pago.comprobante_url, '_blank')}
-                                                className="flex-1 bg-white border-2 border-gray-100 text-gray-700 py-4 rounded-2xl font-black text-xs hover:bg-gray-50 transition-all flex items-center justify-center gap-2 tracking-widest"
+                                                onClick={() => abrirComprobante(item.pago.comprobante_url)}
+                                                className="flex-1 bg-white border-2 border-gray-100 text-gray-700 py-4 rounded-2xl font-black text-xs hover:bg-gray-50 transition-all flex items-center justify-center gap-2 tracking-widest cursor-pointer"
                                             >
                                                 <Eye size={18} /> VER
                                             </button>
                                             
                                             {/* --- BOTÓN DE RECHAZO --- */}
                                             <button 
+                                                disabled={procesandoId === item.pago.id}
                                                 onClick={() => handleRechazar(item.pago.id)}
-                                                className="px-6 bg-red-50 text-red-600 border border-red-100 py-4 rounded-2xl font-black text-xs hover:bg-red-600 hover:text-white transition-all"
+                                                className="px-6 bg-red-50 text-red-600 border border-red-100 py-4 rounded-2xl font-black text-xs hover:bg-red-600 hover:text-white transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                             >
-                                                DENEGAR
+                                                {procesandoId === item.pago.id ? '...' : 'DENEGAR'}
                                             </button>
 
                                             <button 
+                                                disabled={procesandoId === item.pago.id}
                                                 onClick={() => handleAprobar(item.pago.id)}
-                                                className="flex-1 bg-black text-white py-4 rounded-2xl font-black text-xs hover:bg-purple-700 transition-all flex items-center justify-center gap-2 tracking-widest shadow-lg shadow-gray-200"
+                                                className="flex-1 bg-black text-white py-4 rounded-2xl font-black text-xs hover:bg-purple-700 transition-all flex items-center justify-center gap-2 tracking-widest shadow-lg shadow-gray-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                                             >
-                                                <Check size={18} /> APROBAR ACCESO
+                                                <Check size={18} /> {procesandoId === item.pago.id ? 'ACTIVANDO...' : 'APROBAR ACCESO'}
                                             </button>
                                         </div>
                                     </div>
@@ -280,7 +311,7 @@ export default function AdminDashboard() {
                                     </thead>
                                     <tbody className="divide-y divide-gray-50">
                                         {usuariosPaginados.map((u) => {
-                                            const esAdmin = u.email === user?.email || (u.nombre || '').toLowerCase().includes('administrador');
+                                            const esAdmin = Boolean(u.is_admin);
                                             const estaSeleccionado = filaSeleccionada === u.id;
 
                                             return (
@@ -294,7 +325,7 @@ export default function AdminDashboard() {
                                                     }`}
                                                 >
                                                     <td className="px-8 py-5">
-                                                        <p className="font-black text-gray-800">{u.nombre.replace('None', '')}</p>
+                                                        <p className="font-black text-gray-800">{u.nombre}</p>
                                                         <p className="text-xs font-bold text-gray-400">{u.email}</p>
                                                     </td>
                                                     <td className="px-8 py-5 text-center">

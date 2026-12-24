@@ -4,7 +4,7 @@ import { useState, useEffect, useRef  } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { UserPlus, Home } from 'lucide-react';
-import { API_BASE_URL, authFetch } from '@/config/api';
+import { API_BASE_URL, authFetch, parseApiResponse } from '@/config/api';
 import AuthGuard from '@/components/AuthGuard';
 
 export default function ListaPacientes() {
@@ -17,78 +17,106 @@ export default function ListaPacientes() {
   const [totalPacientes, setTotalPacientes] = useState(0);
   const [haBuscado, setHaBuscado] = useState(false);
   const porPagina = 5;
-  const isMounted = useRef(false); // <-- AGREGAR ESTA LÍNEA
+  const busquedaPreviaRef = useRef('');
+  const abortControllerRef = useRef(null);
 
-// 1. Carga inicial: Se ejecuta solo una vez al entrar a la página
+  // Limpieza de peticiones pendientes al desmontar el componente
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, []);
+
+  // 1. Carga inicial: Se ejecuta solo una vez al entrar a la página
   useEffect(() => {
     cargarUltimosPacientes();
   }, []);
 
-  // 2. Búsqueda automática: Se ejecuta cada vez que cambia el texto en "buscar"
+  // 2. Búsqueda automática: Solo se ejecuta si el usuario realmente modifica el texto
   useEffect(() => {
-    // ⚠️ ESTA ES LA BARRERA DE SEGURIDAD QUE FALTA:
-    if (!isMounted.current) {
-      isMounted.current = true;
-      return; // Detiene la ejecución redundante en el primer renderizado
-    }
+    const textoActual = buscar.trim();
+    if (textoActual === busquedaPreviaRef.current) return;
 
-    // Definimos un temporizador para no saturar al servidor (Debounce)
     const delayDebounceFn = setTimeout(() => {
-      if (buscar.length >= 3) {
-        // Si hay 3 o más letras, buscamos
+      busquedaPreviaRef.current = textoActual;
+      if (textoActual.length >= 3) {
         handleBuscar();
-      } else if (buscar.length === 0) {
-        // Si el usuario borra el buscador, volvemos a mostrar los últimos registros
+      } else if (textoActual.length === 0) {
         cargarUltimosPacientes();
       }
-    }, 400); // Espera 400ms después de que el usuario deja de escribir
+    }, 400);
 
-    // Limpiamos el temporizador si el usuario sigue escribiendo antes de los 400ms
     return () => clearTimeout(delayDebounceFn);
   }, [buscar]);
 
   const cargarUltimosPacientes = async () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setLoading(true);
     setHaBuscado(true);
     
     try {
       const url = `${API_BASE_URL}/api/pacientes/?page=1&per_page=${porPagina}`;
+      const response = await authFetch(url, { signal: controller.signal });
+      const { ok, data } = await parseApiResponse(response);
       
-      const response = await authFetch(url);
-      const data = await response.json();
-      
-      setPacientes(data.pacientes || []);
-      setTotalPaginas(data.total_pages || 1);
-      setTotalPacientes(data.total || 0);
-      setPaginaActual(1);
+      if (ok && !controller.signal.aborted) {
+        setPacientes(data?.pacientes || []);
+        setTotalPaginas(data?.total_pages || 1);
+        setTotalPacientes(data?.total || 0);
+        setPaginaActual(1);
+      }
     } catch (err) {
-      console.error(err);
+      if (err.name !== 'AbortError') {
+        console.error('Error cargando pacientes:', err);
+      }
     } finally {
-      setLoading(false);
+      if (abortControllerRef.current === controller) {
+        setLoading(false);
+      }
     }
   };
 
   const buscarPacientes = async (page = 1) => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setLoading(true);
     setHaBuscado(true);
     
     try {
       let url = `${API_BASE_URL}/api/pacientes/?page=${page}&per_page=${porPagina}`;
-      if (buscar) {
-        url += `&search=${buscar}`;
+      const queryLimpia = buscar.trim();
+      if (queryLimpia) {
+        url += `&search=${encodeURIComponent(queryLimpia)}`;
       }
       
-      const response = await authFetch(url);
-      const data = await response.json();
+      const response = await authFetch(url, { signal: controller.signal });
+      const { ok, data } = await parseApiResponse(response);
       
-      setPacientes(data.pacientes || []);
-      setTotalPaginas(data.total_pages || 1);
-      setTotalPacientes(data.total || 0);
-      setPaginaActual(page);
+      if (ok && !controller.signal.aborted) {
+        setPacientes(data?.pacientes || []);
+        setTotalPaginas(data?.total_pages || 1);
+        setTotalPacientes(data?.total || 0);
+        setPaginaActual(page);
+      }
     } catch (err) {
-      console.error(err);
+      if (err.name !== 'AbortError') {
+        console.error('Error buscando pacientes:', err);
+      }
     } finally {
-      setLoading(false);
+      if (abortControllerRef.current === controller) {
+        setLoading(false);
+      }
     }
   };
 
@@ -105,7 +133,11 @@ export default function ListaPacientes() {
           <h1 className="text-3xl font-black text-black tracking-tight">Pacientes</h1>
           <div className="flex gap-3">
             <Link href="/dashboard">
-              <button className="flex items-center justify-center bg-gray-100 text-gray-600 w-12 h-12 rounded-2xl hover:bg-gray-200 transition-all border border-gray-200 cursor-pointer">
+              <button 
+                type="button"
+                aria-label="Ir al inicio"
+                className="flex items-center justify-center bg-gray-100 text-gray-600 w-12 h-12 rounded-2xl hover:bg-gray-200 transition-all border border-gray-200 cursor-pointer"
+              >
                 <Home className="w-6 h-6" />
               </button>
             </Link>
@@ -155,7 +187,7 @@ export default function ListaPacientes() {
                   <th className="px-6 py-4">Teléfono</th>
                 </tr>
               </thead>
-              <tbody className={`divide-y divide-gray-50 transition-opacity duration-200 ${loading ? 'opacity-40 pointer-events-none' : 'opacity-100'}`}>
+              <tbody className="divide-y divide-gray-50">
                 {pacientes.length === 0 && loading ? (
                   <tr>
                     <td colSpan="4" className="px-6 py-12 text-center text-gray-400 italic">
@@ -175,9 +207,8 @@ export default function ListaPacientes() {
                       onClick={() => router.push(`/pacientes/${p.id}`)}
                       className="hover:bg-gray-50/50 transition-colors cursor-pointer group"
                     >
-                      {/* SUSTITUYE ESTO (Celda ID): */}
                       <td className="hidden sm:table-cell px-6 py-4 text-sm text-gray-400 font-bold">
-                        #{p.id.substring(0, 8)}
+                        #{String(p.id || '').substring(0, 8)}
                       </td>
 
                       {/* SUSTITUYE ESTO (Celda Nombre): */}

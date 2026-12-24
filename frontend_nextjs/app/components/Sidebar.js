@@ -42,7 +42,7 @@ export default function Sidebar() {
 
   useEffect(() => {
     const checkScreenSize = () => {
-      const mobile = window.innerWidth < 1024;
+      const mobile = window.innerWidth < 1280;
       setIsMobile(mobile);
       setIsOpen(!mobile);
     };
@@ -66,7 +66,7 @@ export default function Sidebar() {
     window.location.href = '/login'; 
   };
 
-  if (loading) return <div className="fixed inset-y-0 left-0 w-80 bg-white border-r border-gray-200 animate-pulse" />;
+  if (loading) return <div className="hidden xl:block fixed inset-y-0 left-0 w-80 bg-white border-r border-gray-200 animate-pulse" />;
 
   return (
     <>

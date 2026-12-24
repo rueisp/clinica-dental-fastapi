@@ -82,8 +82,10 @@ export default function PrivacidadPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-black uppercase tracking-tight border-l-4 border-blue-600 pl-4 mb-4">6. Derechos, Seguridad y Vigencia</h2>
-            <p className="text-zinc-600 mb-4">Los usuarios pueden conocer, actualizar o rectificar sus datos escribiendo directamente a <span className="text-blue-600 font-bold">cloudentapp.cliente@gmail.com</span>.</p>
+            <h2 className="text-xl font-black uppercase tracking-tight border-l-4 border-blue-600 pl-4 mb-4">6. Derechos, Eliminación de Datos, Seguridad y Vigencia</h2>
+            <p className="text-zinc-600 mb-4">
+              Los usuarios pueden conocer, actualizar, rectificar o solicitar la <strong>eliminación total de sus datos</strong> (incluyendo su cuenta, registros vinculados e integraciones de WhatsApp / Meta) escribiendo directamente a <span className="text-blue-600 font-bold">cloudentapp.cliente@gmail.com</span> con el asunto <em>&quot;Solicitud de Eliminación de Datos&quot;</em> e indicando el correo o usuario registrado. Las solicitudes de eliminación se procesan y confirman en un plazo máximo de 5 días hábiles.
+            </p>
             <p className="text-zinc-600">
               Implementamos encriptación de grado bancario (AES-256 en reposo y TLS 1.3 en tránsito) y acceso 
               restringido respaldado por proveedores de infraestructura de clase mundial: 

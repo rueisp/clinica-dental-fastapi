@@ -1,5 +1,5 @@
 # backend_fastapi/schemas/pago.py
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from datetime import date, time, datetime
 from typing import Optional, Union
 from uuid import UUID
@@ -42,3 +42,11 @@ class PagoReporte(BaseModel):
     monto: float = Field(..., gt=0, le=100_000_000)
     comprobante_url: str = Field(..., min_length=5, max_length=500)
     referencia_pago: str = Field(..., min_length=1, max_length=50)
+
+    @field_validator("comprobante_url")
+    @classmethod
+    def validar_comprobante_url(cls, v: str) -> str:
+        v_limpia = (v or "").strip()
+        if not (v_limpia.startswith("http://") or v_limpia.startswith("https://")):
+            raise ValueError("La URL del comprobante debe iniciar con http:// o https://")
+        return v_limpia

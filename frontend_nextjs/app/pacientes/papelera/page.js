@@ -9,6 +9,7 @@ import AuthGuard from '@/components/AuthGuard';
 export default function Papelera() {
   const [pacientes, setPacientes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [procesandoId, setProcesandoId] = useState(null);
 
   // Cargar pacientes eliminados
   const cargarPapelera = async () => {
@@ -20,8 +21,9 @@ export default function Papelera() {
         const data = await response.json();
         setPacientes(data.pacientes || []);
       } else {
+        const err = await response.json().catch(() => ({}));
         console.error('Error al cargar papelera:', response.status);
-        alert('Error al cargar la papelera');
+        alert(err.detail || 'Error al cargar la papelera');
       }
     } catch (err) {
       console.error(err);
@@ -36,46 +38,58 @@ export default function Papelera() {
   }, []);
 
   // Restaurar paciente
-  const handleRestaurar = async (id) => {
-    const confirmar = confirm('¿Restaurar este paciente?');
+  const handleRestaurar = async (paciente) => {
+    if (procesandoId) return;
+
+    const nombreCompleto = `${paciente.nombres} ${paciente.apellidos || ''}`.trim();
+    const confirmar = confirm(`¿Restaurar al paciente "${nombreCompleto}"?`);
     if (!confirmar) return;
 
+    setProcesandoId(paciente.id);
     try {
-      const response = await authFetch(`${API_BASE_URL}/api/pacientes/${id}/restaurar`, {
+      const response = await authFetch(`${API_BASE_URL}/api/pacientes/${paciente.id}/restaurar`, {
         method: 'PUT'
       });
 
       if (response.ok) {
-        alert('Paciente restaurado');
-        cargarPapelera();
+        alert('Paciente restaurado exitosamente');
+        await cargarPapelera();
       } else {
         const err = await response.json().catch(() => ({}));
         alert(err.detail || 'Error al restaurar el paciente');
       }
     } catch (error) {
-      alert('Error de conexión');
+      alert('Error de conexión con el servidor');
+    } finally {
+      setProcesandoId(null);
     }
   };
 
   // Eliminar definitivamente
-  const handleEliminarDefinitivo = async (id) => {
-    const confirmar = confirm('⚠️ ¿ELIMINAR DEFINITIVAMENTE? Esta acción no se puede deshacer.');
+  const handleEliminarDefinitivo = async (paciente) => {
+    if (procesandoId) return;
+
+    const nombreCompleto = `${paciente.nombres} ${paciente.apellidos || ''}`.trim();
+    const confirmar = confirm(`⚠️ ¿ELIMINAR DEFINITIVAMENTE al paciente "${nombreCompleto}"? Esta acción no se puede deshacer.`);
     if (!confirmar) return;
 
+    setProcesandoId(paciente.id);
     try {
-      const response = await authFetch(`${API_BASE_URL}/api/pacientes/${id}/permanente`, {
+      const response = await authFetch(`${API_BASE_URL}/api/pacientes/${paciente.id}/permanente`, {
         method: 'DELETE'
       });
 
       if (response.ok) {
         alert('Paciente eliminado definitivamente');
-        cargarPapelera();
+        await cargarPapelera();
       } else {
         const err = await response.json().catch(() => ({}));
         alert(err.detail || 'Error al eliminar definitivamente');
       }
     } catch (error) {
-      alert('Error de conexión');
+      alert('Error de conexión con el servidor');
+    } finally {
+      setProcesandoId(null);
     }
   };
 
@@ -83,13 +97,17 @@ export default function Papelera() {
     <AuthGuard>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center gap-4">
-            <Link href="/pacientes">
-              <button className="p-2 bg-gray-100 rounded-xl hover:bg-gray-200">
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-            </Link>
-            <h1 className="text-3xl font-bold text-black">Papelera</h1>
+              <div className="flex items-center gap-4">
+                <Link href="/pacientes">
+                  <button 
+                    type="button"
+                    aria-label="Volver a lista de pacientes"
+                    className="p-2 bg-gray-100 rounded-xl hover:bg-gray-200 cursor-pointer transition-colors"
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+                </Link>
+                <h1 className="text-3xl font-bold text-black">Papelera</h1>
             <span className="bg-gray-100 text-gray-600 px-3 py-1 rounded-full text-sm">
               {pacientes.length}
             </span>
@@ -120,7 +138,7 @@ export default function Papelera() {
                   <tr key={p.id} className="hover:bg-gray-50/50 transition-colors">
                     {/* ID Recortado y oculto en móvil */}
                     <td className="hidden sm:table-cell px-6 py-4 text-sm text-gray-400 font-bold">
-                      #{p.id.substring(0, 8)}
+                      #{String(p.id || '').substring(0, 8)}
                     </td>
 
                     {/* Nombre en dos líneas (Igual que en Pacientes) */}
@@ -141,22 +159,28 @@ export default function Papelera() {
                     </td>
 
                     <td className="px-6 py-4 text-xs text-gray-500">
-                      {p.deleted_at ? p.deleted_at.split(' ')[0] : '-'}
+                      {p.deleted_at ? String(p.deleted_at).split('T')[0].split(' ')[0] : '-'}
                     </td>
 
                     {/* Botones de acción */}
                     <td className="px-6 py-4 text-center">
                       <div className="flex justify-center gap-2">
                         <button
-                          onClick={() => handleRestaurar(p.id)}
-                          className="p-2.5 bg-green-50 text-green-600 rounded-xl hover:bg-green-600 hover:text-white transition-all"
+                          type="button"
+                          aria-label={`Restaurar a ${p.nombres}`}
+                          disabled={procesandoId === p.id}
+                          onClick={() => handleRestaurar(p)}
+                          className="p-2.5 bg-green-50 text-green-600 rounded-xl hover:bg-green-600 hover:text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                           title="Restaurar"
                         >
                           <RotateCcw size={18} />
                         </button>
                         <button
-                          onClick={() => handleEliminarDefinitivo(p.id)}
-                          className="p-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-600 hover:text-white transition-all"
+                          type="button"
+                          aria-label={`Eliminar definitivamente a ${p.nombres}`}
+                          disabled={procesandoId === p.id}
+                          onClick={() => handleEliminarDefinitivo(p)}
+                          className="p-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-600 hover:text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                           title="Eliminar definitivamente"
                         >
                           <XCircle size={18} />

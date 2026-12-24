@@ -1,11 +1,11 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { authFetch, API_ENDPOINTS, API_BASE_URL } from '@/config/api';
 import AuthGuard from '@/components/AuthGuard';
 import { 
   Search, ArrowLeft, Eye, EyeOff, Plus, 
-  TrendingUp, ChevronLeft, ChevronRight, CalendarDays, ChevronDown, ChevronUp, Trash2
+  TrendingUp, ChevronLeft, ChevronRight, CalendarDays, ChevronDown, ChevronUp, Trash2, X
 } from 'lucide-react';
 
 export default function HistorialPagos() {
@@ -23,48 +23,71 @@ export default function HistorialPagos() {
   const [mesSeleccionado, setMesSeleccionado] = useState(new Date().getMonth()); 
   const [anioSeleccionado, setAnioSeleccionado] = useState(new Date().getFullYear());
 
-  // --- ESTADOS DE PAGINACIÓN ---
+  // --- ESTADOS DE PAGINACIÓN Y ESTADÍSTICAS ---
   const [paginaActual, setPaginaActual] = useState(1);
   const [totalPaginas, setTotalPaginas] = useState(1);
   const [totalRegistros, setTotalRegistros] = useState(0);
+  const [recaudacionTotalMes, setRecaudacionTotalMes] = useState(0);
+  const [procesandoId, setProcesandoId] = useState(null);
+  const abortControllerRef = useRef(null);
 
   const meses = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
   ];
 
-  // 1. FUNCIÓN DE CARGA: Trae los datos filtrados del servidor
+  // Limpieza de peticiones pendientes al desmontar
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, []);
+
+  // 1. FUNCIÓN DE CARGA: Trae los datos y estadísticas del servidor con AbortController
   const cargarPagos = async () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setLoading(true);
     try {
       const query = `?mes=${mesSeleccionado + 1}&anio=${anioSeleccionado}&page=${paginaActual}&per_page=5`;
-      const res = await authFetch(API_ENDPOINTS.LISTAR_PAGOS(query));
+      const res = await authFetch(API_ENDPOINTS.LISTAR_PAGOS(query), { signal: controller.signal });
       
       if (res.ok) {
         const data = await res.json();
-        setPagos(data.pagos || []);
-        setFiltrados(data.pagos || []);
-        setTotalPaginas(data.total_pages || 1);
-        setTotalRegistros(data.total || 0);
+        if (!controller.signal.aborted) {
+          setPagos(data.pagos || []);
+          setFiltrados(data.pagos || []);
+          setTotalPaginas(data.total_pages || 1);
+          setTotalRegistros(data.total || 0);
+          setRecaudacionTotalMes(Number(data.total_monto) || 0);
+        }
+      } else {
+        const errorData = await res.json().catch(() => ({}));
+        console.error("Error al consultar pagos:", errorData);
       }
     } catch (err) {
-      console.error("Error cargando pagos:", err);
+      if (err.name !== 'AbortError') {
+        console.error("Error cargando pagos:", err);
+      }
     } finally {
-      setLoading(false);
+      if (abortControllerRef.current === controller) {
+        setLoading(false);
+      }
     }
   };
 
-  // 2. EFECTO: Se activa al cambiar mes, año o página
+  // 2. EFECTO ÚNICO: Se activa al cambiar mes, año o página (Cero fetches duplicados)
   useEffect(() => {
     cargarPagos();
   }, [mesSeleccionado, anioSeleccionado, paginaActual]);
 
-  // 3. EFECTO: Reinicia a página 1 solo cuando cambias el filtro de tiempo
-  useEffect(() => {
-    setPaginaActual(1);
-  }, [mesSeleccionado, anioSeleccionado]);
-
-  // 4. EFECTO DE BÚSQUEDA: Filtra localmente lo que ya está en pantalla
+  // 3. EFECTO DE BÚSQUEDA: Filtra localmente lo que ya está en pantalla
   useEffect(() => {
     if (busqueda.trim().length < 3) {
       setFiltrados(pagos);
@@ -81,27 +104,34 @@ export default function HistorialPagos() {
     setFiltrados(result);
   }, [busqueda, pagos]);
 
-  // Formatea la fecha de forma segura sin usar zonas horarias del navegador
+  // Formatea la fecha de forma segura tolerando ISO ('T') o espacio (' ')
   const formatearFechaTabla = (fechaStr) => {
     if (!fechaStr) return '-';
-    const partes = fechaStr.split('T')[0].split('-');
+    const fechaLimpia = String(fechaStr).split('T')[0].split(' ')[0];
+    const partes = fechaLimpia.split('-');
     if (partes.length === 3) {
       return `${partes[2]}/${partes[1]}/${partes[0]}`;
     }
     return fechaStr;
   };
 
-  const totalRecaudado = filtrados.reduce((acc, p) => acc + p.monto, 0);
+  // Cifra financiera real del mes completo (o de la búsqueda si está activa)
+  const totalRecaudado = busqueda.trim().length >= 3
+    ? filtrados.reduce((acc, p) => acc + Number(p.monto || 0), 0)
+    : recaudacionTotalMes;
 
   const eliminarPago = async (id, codigo) => {
+    if (procesandoId) return;
     if (!window.confirm(`¿Estás seguro de eliminar el recibo ${codigo}?`)) return;
+
+    setProcesandoId(id);
     try {
       const res = await authFetch(`${API_BASE_URL}/api/pagos/${id}`, {
         method: 'DELETE'
       });
       if (res.ok) {
         alert("Pago eliminado correctamente");
-        cargarPagos();
+        await cargarPagos();
       } else {
         const error = await res.json().catch(() => ({}));
         alert(error.detail || "No se pudo eliminar el recibo de pago");
@@ -109,13 +139,15 @@ export default function HistorialPagos() {
     } catch (err) {
       console.error("Error al eliminar:", err);
       alert("Error de conexión con el servidor");
+    } finally {
+      setProcesandoId(null);
     }
   };
 
   const formatearCOP = (valor) => {
     return new Intl.NumberFormat('es-CO', {
       style: 'currency', currency: 'COP', minimumFractionDigits: 0
-    }).format(valor);
+    }).format(Number(valor) || 0);
   };
 
   return (
@@ -158,7 +190,10 @@ export default function HistorialPagos() {
               <div className="flex flex-col items-start md:items-end gap-2 border-t md:border-none pt-4 md:pt-0">
                 <select 
                   value={mesSeleccionado}
-                  onChange={(e) => setMesSeleccionado(parseInt(e.target.value))}
+                  onChange={(e) => {
+                    setMesSeleccionado(parseInt(e.target.value, 10));
+                    setPaginaActual(1);
+                  }}
                   className="bg-gray-100 border-none rounded-xl font-bold text-sm p-2 outline-none cursor-pointer"
                 >
                   {meses.map((m, i) => (
@@ -200,13 +235,27 @@ export default function HistorialPagos() {
 
           {/* Buscador */}
           <div className="flex gap-3 mb-6">
-            <input
-              type="text"
-              placeholder="Buscar por paciente o código..."
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              className="flex-1 md:w-96 px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-black/20 text-black transition-all bg-white shadow-sm"
-            />
+            <div className="relative flex-1 md:w-96">
+              <input
+                type="text"
+                placeholder="Buscar por paciente o código..."
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                className={`w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-black/20 text-black transition-all bg-white shadow-sm ${
+                  busqueda ? 'pr-10' : ''
+                }`}
+              />
+              {busqueda && (
+                <button
+                  type="button"
+                  aria-label="Limpiar búsqueda"
+                  onClick={() => setBusqueda('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black transition-colors cursor-pointer p-1 rounded-lg"
+                >
+                  <X size={18} />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Tabla de Resultados */}
@@ -223,6 +272,13 @@ export default function HistorialPagos() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
+                  {!loading && filtrados.length === 0 && (
+                    <tr>
+                      <td colSpan="5" className="px-6 py-12 text-center text-gray-400 italic">
+                        No se encontraron pagos registrados en este período.
+                      </td>
+                    </tr>
+                  )}
                   {!loading && filtrados.map((pago) => (
                     <tr key={pago.id} className="hover:bg-gray-50/50 transition-colors cursor-pointer" onClick={() => router.push(`/pagos/recibo/${pago.codigo}`)}>
                       <td className="px-6 py-4">
@@ -231,7 +287,7 @@ export default function HistorialPagos() {
                             {formatearFechaTabla(pago.fecha)}
                           </span>
                           <span className="text-[10px] text-gray-400 font-mono mt-1 uppercase tracking-tighter">
-                            #{pago.codigo?.split('-').pop()}
+                            {pago.codigo ? `#${pago.codigo.split('-').pop()}` : ''}
                           </span>
                         </div>
                       </td>
@@ -250,10 +306,21 @@ export default function HistorialPagos() {
                       </td>
                       <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-center gap-1">
-                          <button onClick={() => router.push(`/pagos/recibo/${pago.codigo}`)} className="p-2 hover:bg-black hover:text-white rounded-xl transition-all text-gray-400">
+                          <button 
+                            type="button"
+                            aria-label="Ver detalle del recibo"
+                            onClick={() => router.push(`/pagos/recibo/${pago.codigo}`)} 
+                            className="p-2 hover:bg-black hover:text-white rounded-xl transition-all text-gray-400 cursor-pointer"
+                          >
                             <Eye size={18} />
                           </button>
-                          <button onClick={() => eliminarPago(pago.id, pago.codigo)} className="p-2 hover:bg-red-500 hover:text-white rounded-xl transition-all text-gray-400">
+                          <button 
+                            type="button"
+                            aria-label="Eliminar recibo"
+                            disabled={procesandoId === pago.id}
+                            onClick={() => eliminarPago(pago.id, pago.codigo)} 
+                            className="p-2 hover:bg-red-500 hover:text-white rounded-xl transition-all text-gray-400 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
                             <Trash2 size={18} />
                           </button>
                         </div>

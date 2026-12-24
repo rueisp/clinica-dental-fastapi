@@ -307,30 +307,38 @@ async def enviar_mensaje_evolution(instance_name: str, numero: str, texto: str, 
             "fileName": file_name
         }
     else:
-        payload = {
-            "number": destinatario,
+        base_payload = {
             "text": texto_formateado
         }
+
+    candidatos = [destinatario]
+    solo_digitos = "".join(filter(str.isdigit, destinatario.split("@")[0]))
+    if "@" not in destinatario and solo_digitos:
+        candidato_lid = f"{solo_digitos}@lid"
+        if candidato_lid not in candidatos:
+            candidatos.append(candidato_lid)
 
     print(f"\n🚀 [Evolution API Despacho] Enviando a: {url}")
     print(f"📦 [Destinatario]: {destinatario}")
 
     async with httpx.AsyncClient(timeout=25.0) as client:
         try:
-            res = await client.post(url, json=payload, headers=HEADERS)
-            
-            # Truncado de log a 120 caracteres para proteger Cloud Logging contra volcados binarios
+            payload_envio = {"number": destinatario, **base_payload}
+            res = await client.post(url, json=payload_envio, headers=HEADERS)
+
+            if res.status_code not in (200, 201) and "@" not in destinatario and solo_digitos:
+                payload_lid = {"number": f"{solo_digitos}@lid", **base_payload}
+                res = await client.post(url, json=payload_lid, headers=HEADERS)
+
             resumen_log = (res.text[:120] + "...") if len(res.text) > 120 else res.text
             print(f"📡 [Evolution API Respuesta ({res.status_code})]: {resumen_log}\n", flush=True)
 
             if res.status_code in (200, 201):
-                # Captura atómica del ID del mensaje despachado para evitar que el bot se auto-silencie
                 try:
                     data_res = res.json()
                     msg_id = data_res.get("key", {}).get("id")
                     if msg_id:
                         ahora_ts = time.time()
-                        # Purga con TTL de 300 segundos si supera 300 registros
                         if len(MENSAJES_ENVIADOS_POR_BOT) > 300:
                             expirados = [k for k, ts in MENSAJES_ENVIADOS_POR_BOT.items() if ahora_ts - ts > 300]
                             for k in expirados:

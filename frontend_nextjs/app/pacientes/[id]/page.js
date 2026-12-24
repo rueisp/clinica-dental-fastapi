@@ -36,15 +36,26 @@ export default function MostrarPaciente() {
 
   useEffect(() => {
     const fetchPaciente = async () => {
-      // 1. Verificación preventiva: Si el ID es nulo o inválido, no disparamos la petición
+      // 1. Verificación preventiva: Si el ID es nulo o inválido, asignamos error y evitamos el crash
       if (!id || id === 'null' || id === 'undefined') {
+          setError('Identificador de paciente no válido o inexistente.');
           setLoading(false);
           return;
       }
 
       try {
         const response = await authFetch(`${API_BASE_URL}/api/pacientes/${id}`);
+        
+        if (response.status === 401) {
+          router.replace('/login');
+          return;
+        }
+        if (response.status === 403) {
+          setError('No tienes autorización para acceder a este expediente clínico.');
+          return;
+        }
         if (!response.ok) throw new Error('Paciente no encontrado');
+        
         const data = await response.json();
         setPaciente(data);
       } catch (err) {
@@ -55,7 +66,7 @@ export default function MostrarPaciente() {
     };
 
     fetchPaciente();
-  }, [id]);
+  }, [id, router]);
 
   const handleEliminar = async () => {
     const confirmar = confirm('¿Estás seguro de mover este paciente a la papelera?');
@@ -87,12 +98,13 @@ export default function MostrarPaciente() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `Historia_${paciente.apellidos}.docx`);
+      const apellidoSeguro = (paciente?.apellidos || paciente?.nombres || 'Paciente').trim();
+      link.setAttribute('download', `Historia_${apellidoSeguro}.docx`);
       document.body.appendChild(link);
       link.click();
       
       // Limpieza
-      link.parentNode.removeChild(link);
+      link.remove();
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error(error);
@@ -144,10 +156,11 @@ export default function MostrarPaciente() {
             
             <button
               onClick={handleExportarWord}
+              disabled={!canExport}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all border ${
                 !canExport 
                 ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed grayscale' 
-                : 'bg-blue-50 text-blue-600 border-blue-100 hover:bg-blue-100'
+                : 'bg-blue-50 text-blue-600 border-blue-100 hover:bg-blue-100 cursor-pointer'
               }`}
             >
               <FileText size={16} />
@@ -172,7 +185,7 @@ export default function MostrarPaciente() {
 
           <ImagenPerfil 
             imagenUrl={paciente.imagen_perfil_url}
-            nombrePaciente={`${paciente.nombres} ${paciente.apellidos}`}
+            nombrePaciente={`${paciente.nombres} ${paciente.apellidos || ''}`.trim()}
           />
         </div>
       </div>

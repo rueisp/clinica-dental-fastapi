@@ -9,7 +9,9 @@ import AuthGuard from '@/components/AuthGuard';
 export default function PerfilPage() {
     const router = useRouter();
     const [loading, setLoading] = useState(true);
-    const [saving, setSaving] = useState(false);
+    const [savingPerfil, setSavingPerfil] = useState(false);
+    const [savingPassword, setSavingPassword] = useState(false);
+    const [downloadingBackup, setDownloadingBackup] = useState(false);
     const [plan, setPlan] = useState(null);
     
     // Estados para los formularios
@@ -46,9 +48,23 @@ export default function PerfilPage() {
         }
     };
 
+    const formatearFechaFin = (fecha) => {
+        if (!fecha || fecha === '...' || fecha === 'Vencido' || fecha === 'Sin Vencimiento') {
+            return fecha || '...';
+        }
+        const limpia = String(fecha).split('T')[0].split(' ')[0];
+        if (limpia.includes('-')) {
+            const partes = limpia.split('-');
+            if (partes.length === 3) {
+                return `${partes[2]}/${partes[1]}/${partes[0]}`;
+            }
+        }
+        return fecha;
+    };
+
     const handleActualizarPerfil = async (e) => {
         e.preventDefault();
-        setSaving(true);
+        setSavingPerfil(true);
         try {
             const res = await authFetch(API_ENDPOINTS.ACTUALIZAR_PERFIL, {
                 method: 'PUT',
@@ -67,16 +83,19 @@ export default function PerfilPage() {
         } catch (err) {
             alert("Error de conexión con el servidor.");
         } finally {
-            setSaving(false);
+            setSavingPerfil(false);
         }
     };
 
     const handleCambiarPassword = async (e) => {
         e.preventDefault();
+        if (passwords.new_password.length < 6) {
+            return alert("La nueva contraseña debe tener al menos 6 caracteres.");
+        }
         if (passwords.new_password !== passwords.confirm_password) {
             return alert("Las contraseñas nuevas no coinciden");
         }
-        setSaving(true);
+        setSavingPassword(true);
         try {
             const res = await authFetch(API_ENDPOINTS.CAMBIAR_PASSWORD, {
                 method: 'PUT',
@@ -99,11 +118,9 @@ export default function PerfilPage() {
         } catch (err) {
             alert("Error de conexión con el servidor.");
         } finally {
-            setSaving(false);
+            setSavingPassword(false);
         }
     };
-
-    const [downloadingBackup, setDownloadingBackup] = useState(false);
 
     const handleDescargarBackup = async () => {
         setDownloadingBackup(true);
@@ -111,7 +128,6 @@ export default function PerfilPage() {
             const res = await authFetch(API_ENDPOINTS.EXPORTAR_BACKUP_EXCEL);
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
-                // Si el error es un objeto/arreglo de Pydantic, lo convertimos a texto plano
                 const detalleError = typeof data.detail === 'string' 
                     ? data.detail 
                     : (Array.isArray(data.detail) ? data.detail[0]?.msg : 'Error al generar la copia de respaldo');
@@ -126,7 +142,7 @@ export default function PerfilPage() {
             document.body.appendChild(a);
             a.click();
             a.remove();
-            window.URL.revokeObjectURL(url);
+            setTimeout(() => window.URL.revokeObjectURL(url), 1000);
         } catch (err) {
             alert(err.message || "No se pudo descargar la copia de respaldo");
         } finally {
@@ -196,10 +212,11 @@ export default function PerfilPage() {
                                 </div>
                                 <div className="md:col-span-2 pt-4">
                                     <button 
-                                        disabled={saving}
-                                        className="w-full bg-black text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-gray-800 transition-all shadow-lg"
+                                        type="submit"
+                                        disabled={savingPerfil}
+                                        className="w-full bg-black text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-gray-800 transition-all shadow-lg disabled:opacity-50 cursor-pointer"
                                     >
-                                        <Save size={20} /> {saving ? 'Guardando...' : 'Actualizar mis datos'}
+                                        <Save size={20} /> {savingPerfil ? 'Guardando...' : 'Actualizar mis datos'}
                                     </button>
                                 </div>
                             </form>
@@ -226,12 +243,18 @@ export default function PerfilPage() {
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
-                                        <label className="block text-xs font-black text-gray-400 uppercase mb-2">Nueva Contraseña</label>
+                                        <div className="flex justify-between items-baseline mb-2">
+                                            <label className="text-xs font-black text-gray-400 uppercase">Nueva Contraseña</label>
+                                            <span className="text-[10px] text-gray-400 font-medium tracking-tight">Mín. 6 caracteres</span>
+                                        </div>
                                         <input 
-                                            type="password" required
+                                            type="password" 
+                                            required
+                                            minLength={6}
+                                            placeholder="Mínimo 6 caracteres"
                                             value={passwords.new_password}
                                             onChange={(e) => setPasswords({...passwords, new_password: e.target.value})}
-                                            className="w-full p-3 bg-gray-50 border-none rounded-xl focus:ring-2 focus:ring-red-500"
+                                            className="w-full p-3 bg-gray-50 border-none rounded-xl focus:ring-2 focus:ring-red-500 text-sm font-medium"
                                         />
                                     </div>
                                     <div>
@@ -244,8 +267,12 @@ export default function PerfilPage() {
                                         />
                                     </div>
                                 </div>
-                                <button className="flex items-center gap-2 text-red-600 font-bold text-sm hover:underline pt-2">
-                                    <Lock size={16} /> Cambiar contraseña ahora
+                                <button 
+                                    type="submit"
+                                    disabled={savingPassword}
+                                    className="flex items-center gap-2 text-red-600 font-bold text-sm hover:underline pt-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                                >
+                                    <Lock size={16} /> {savingPassword ? 'Cambiando contraseña...' : 'Cambiar contraseña ahora'}
                                 </button>
                             </form>
                         </section>
@@ -303,10 +330,10 @@ export default function PerfilPage() {
                                         {plan?.status === 'active' ? 'Activo' : plan?.status === 'expired' ? 'Vencido' : plan?.status === 'pending_payment' ? 'En Verificación' : (plan?.status || 'Inactivo')}
                                     </span>
                                 </div>
-                                <p className="text-xs text-gray-400 italic">Vence el: {plan?.fecha_fin || '...'}</p>
+                                <p className="text-xs text-gray-400 italic">Vence el: {formatearFechaFin(plan?.fecha_fin)}</p>
                             </div>
 
-                            <button 
+                            <button
                                 type="button"
                                 onClick={() => router.push('/planes')}
                                 className="w-full py-3 bg-white text-black rounded-xl font-black text-xs uppercase tracking-widest hover:bg-gray-200 transition-all cursor-pointer"

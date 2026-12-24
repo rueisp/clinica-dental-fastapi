@@ -27,68 +27,104 @@ function ReportarPagoForm() {
     const textoRemesa = "Banco: Nequi / Bancolombia\nTitular: Rueis Pitre\nCédula: 1235250806\nCelular: +57 3147953756";
 
     // Estados de confirmación de copiado
-    const [copiadoColombia, setCopiadoColombia] = useState(false);
-    const [copiadoBinance, setCopiadoBinance] = useState(false);
-    const [copiadoRemesa, setCopiadoRemesa] = useState(false);
+        const [copiadoColombia, setCopiadoColombia] = useState(false);
+        const [copiadoBinance, setCopiadoBinance] = useState(false);
+        const [copiadoRemesa, setCopiadoRemesa] = useState(false);
 
-    const copiarAlPortapapeles = (texto, setEstado) => {
-        const textArea = document.createElement("textarea");
-        textArea.value = texto;
-        textArea.style.position = "fixed";
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-        try {
-            document.execCommand('copy');
-            setEstado(true);
-            setTimeout(() => setEstado(false), 2000);
-        } catch (err) {
-            console.error('Error al copiar:', err);
-        }
-        document.body.removeChild(textArea);
-    };
+        const copiarAlPortapapeles = async (texto, setEstado) => {
+            try {
+                if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(texto);
+                } else {
+                    const textArea = document.createElement("textarea");
+                    textArea.value = texto;
+                    textArea.style.position = "fixed";
+                    document.body.appendChild(textArea);
+                    textArea.focus();
+                    textArea.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(textArea);
+                }
+                setEstado(true);
+                setTimeout(() => setEstado(false), 2000);
+            } catch (err) {
+                console.error('Error al copiar:', err);
+            }
+        };
 
-    const handleUploadImage = async (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
+        const handleUploadImage = async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
 
-        setLoading(true);
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('upload_preset', 'ml_default2');
+            if (!file.type || !file.type.startsWith('image/')) {
+                alert('Por favor selecciona un archivo de imagen válido (JPG, PNG o WEBP).');
+                return;
+            }
 
-        try {
-            const res = await fetch('https://api.cloudinary.com/v1_1/dlueb7c6r/image/upload', {
-                method: 'POST',
-                body: formData
-            });
-            const data = await res.json();
-            setImageUrl(data.secure_url);
-        } catch (err) {
-            alert("Error al subir la imagen");
-        } finally {
-            setLoading(false);
-        }
-    };
+            if (file.size > 5 * 1024 * 1024) {
+                alert('La imagen seleccionada supera el límite máximo permitido de 5 MB.');
+                return;
+            }
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        if (!imageUrl) return alert("Por favor sube la captura del pago");
+            setLoading(true);
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('upload_preset', 'ml_default2');
 
-        setLoading(true);
-        try {
-            const response = await authFetch(API_ENDPOINTS.REPORTAR_PAGO, {
-                method: 'POST',
-                body: JSON.stringify({
-                    plan_id: planId,
-                    plan_nombre: planNombre,
-                    monto: parseFloat(monto),
-                    comprobante_url: imageUrl,
-                    referencia_pago: referencia
-                })
-            });
+            try {
+                const res = await fetch('https://api.cloudinary.com/v1_1/dlueb7c6r/image/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+                if (res.ok && data.secure_url) {
+                    setImageUrl(data.secure_url);
+                } else {
+                    alert(data?.error?.message || "Error al subir la imagen del comprobante a Cloudinary.");
+                }
+            } catch (err) {
+                alert("Error de conexión al subir la imagen. Por favor, intenta de nuevo.");
+            } finally {
+                setLoading(false);
+            }
+        };
 
-            const data = await response.json().catch(() => ({}));
+        const handleSubmit = async (e) => {
+            e.preventDefault();
+
+            if (!planId) {
+                alert("No se ha especificado un plan para reportar. Serás redirigido al catálogo.");
+                router.push('/planes');
+                return;
+            }
+
+            const montoNum = parseFloat(monto);
+            if (isNaN(montoNum) || montoNum <= 0) {
+                alert("Por favor ingresa un monto pagado válido mayor a 0.");
+                return;
+            }
+
+            if (!referencia.trim()) {
+                alert("Por favor ingresa la referencia o número de comprobante de pago.");
+                return;
+            }
+
+            if (!imageUrl) return alert("Por favor sube la captura del pago");
+
+            setLoading(true);
+            try {
+                const response = await authFetch(API_ENDPOINTS.REPORTAR_PAGO, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        plan_id: planId,
+                        plan_nombre: planNombre,
+                        monto: montoNum,
+                        comprobante_url: imageUrl,
+                        referencia_pago: referencia.trim()
+                    })
+                });
+
+                const data = await response.json().catch(() => ({}));
 
             if (response.ok) {
                 setEnviado(true);
@@ -213,7 +249,11 @@ function ReportarPagoForm() {
     return (
         <div className="min-h-screen bg-gray-50 py-12 px-4">
             <div className="max-w-2xl mx-auto">
-                <button onClick={() => router.back()} className="flex items-center gap-2 text-gray-500 mb-6 hover:text-black">
+                <button 
+                    type="button"
+                    onClick={() => router.push('/planes')} 
+                    className="flex items-center gap-2 text-gray-500 mb-6 hover:text-black cursor-pointer transition-colors"
+                >
                     <ArrowLeft size={20} /> Volver
                 </button>
 

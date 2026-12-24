@@ -14,10 +14,13 @@ import {
 // Ubicación: frontend_nextjs/app/bot-config/page.js (al inicio de BotConfigPage)
 export default function BotConfigPage() {
   const router = useRouter();
-  const { user } = useUser();
+  const { user, loading: userLoading } = useUser();
 
   // Bloqueo estricto si el plan expiró o no tiene permiso del Bot (Ultra)
   useEffect(() => {
+    // Esperar a que la autenticación termine de validar antes de evaluar
+    if (userLoading) return;
+
     const planInvalido = user && !user?.is_admin && (
       !user?.plan_info || 
       user?.plan_info?.status !== 'active' || 
@@ -29,7 +32,7 @@ export default function BotConfigPage() {
       alert('⚠️ La configuración del Asistente Virtual requiere una suscripción activa con módulo Ultra.');
       router.replace('/planes');
     }
-  }, [user, router]);
+  }, [user, userLoading, router]);
 
 
   const [tabActiva, setTabActiva] = useState('servicios');
@@ -45,7 +48,7 @@ export default function BotConfigPage() {
   // Modal para agregar servicio
   const [modalServicio, setModalServicio] = useState(false);
   const [nuevoServicio, setNuevoServicio] = useState({
-    servicio: '', categoria: 'General', precio: 'COP ', descripcion: '', palabras_clave: ''
+    servicio: '', categoria: 'General', precio: '', descripcion: '', palabras_clave: ''
   });
 
   // Modal de advertencia para restaurar plantilla
@@ -57,7 +60,21 @@ export default function BotConfigPage() {
   const [nuevoChatbot, setNuevoChatbot] = useState({
     intencion: '', palabras_clave: '', respuesta: '', link_imagen: ''
   });
-  const [subiendoImagen, setSubiendoImagen] = useState(false);
+  const [subiendoId, setSubiendoId] = useState(null);
+
+  // Validador defensivo de tamaño y formato en el navegador
+  const validarArchivoImagen = (file) => {
+    if (!file) return false;
+    if (!file.type || !file.type.startsWith('image/')) {
+      alert('Por favor selecciona un archivo de imagen válido (JPG, PNG o WEBP).');
+      return false;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      alert('La imagen seleccionada supera el límite máximo permitido de 5 MB.');
+      return false;
+    }
+    return true;
+  };
 
   // 1. Cargar toda la información del bot
   const cargarDatos = async () => {
@@ -133,7 +150,7 @@ export default function BotConfigPage() {
       });
       if (res.ok) {
         setModalServicio(false);
-        setNuevoServicio({ servicio: '', categoria: 'General', precio: 'COP ', descripcion: '', palabras_clave: '' });
+        setNuevoServicio({ servicio: '', categoria: 'General', precio: '', descripcion: '', palabras_clave: '' });
         notificarExito('Tratamiento agregado correctamente');
         cargarDatos();
       } else {
@@ -147,13 +164,19 @@ export default function BotConfigPage() {
 
   const handleActualizarServicioCampo = async (id, campo, valor) => {
     try {
-      await authFetch(`${API_ENDPOINTS.BOT_CONFIG_SERVICIOS}/${id}`, {
+      const res = await authFetch(`${API_ENDPOINTS.BOT_CONFIG_SERVICIOS}/${id}`, {
         method: 'PUT',
         body: JSON.stringify({ [campo]: valor })
       });
-      setServicios(prev => prev.map(s => s.id === id ? { ...s, [campo]: valor } : s));
+      if (res.ok) {
+        setServicios(prev => prev.map(s => s.id === id ? { ...s, [campo]: valor } : s));
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(`❌ No se pudo guardar el cambio: ${errData.detail || 'Error en el servidor'}`);
+      }
     } catch (err) {
       console.error('Error actualizando campo:', err);
+      alert('Error de conexión al guardar el cambio.');
     }
   };
 
@@ -175,9 +198,9 @@ export default function BotConfigPage() {
   // 4. Crear / Actualizar / Eliminar Chatbot FAQ
   const handleSubirAfiche = async (e) => {
     const file = e.target.files[0];
-    if (!file) return;
+    if (!validarArchivoImagen(file)) return;
 
-    setSubiendoImagen(true);
+    setSubiendoId('modal_nuevo');
     const formData = new FormData();
     formData.append('archivo', file);
 
@@ -186,23 +209,23 @@ export default function BotConfigPage() {
         method: 'POST',
         body: formData
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.url) {
         setNuevoChatbot(prev => ({ ...prev, link_imagen: data.url }));
         notificarExito('¡Afiche subido con éxito!');
       } else {
-        alert('Error al subir la imagen');
+        alert(`Error al subir la imagen: ${data.detail || 'Formato no permitido'}`);
       }
     } catch (err) {
       alert('Error de conexión subiendo afiche');
     } finally {
-      setSubiendoImagen(false);
+      setSubiendoId(null);
     }
   };
 
   const handleSubirAficheACard = async (id, file) => {
-    if (!file) return;
-    setSubiendoImagen(true);
+    if (!validarArchivoImagen(file)) return;
+    setSubiendoId(`chatbot_${id}`);
     const formData = new FormData();
     formData.append('archivo', file);
 
@@ -211,23 +234,23 @@ export default function BotConfigPage() {
         method: 'POST',
         body: formData
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.url) {
         await handleActualizarChatbotCampo(id, 'link_imagen', data.url);
         notificarExito('¡Afiche adjuntado con éxito!');
       } else {
-        alert('Error al subir la imagen');
+        alert(`Error al subir la imagen: ${data.detail || 'Formato no permitido'}`);
       }
     } catch (err) {
       alert('Error de conexión subiendo afiche');
     } finally {
-      setSubiendoImagen(false);
+      setSubiendoId(null);
     }
   };
 
   const handleSubirAficheAServicio = async (id, file) => {
-    if (!file) return;
-    setSubiendoImagen(true);
+    if (!validarArchivoImagen(file)) return;
+    setSubiendoId(`servicio_${id}`);
     const formData = new FormData();
     formData.append('archivo', file);
 
@@ -236,17 +259,17 @@ export default function BotConfigPage() {
         method: 'POST',
         body: formData
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.url) {
         await handleActualizarServicioCampo(id, 'link_imagen', data.url);
         notificarExito('¡Afiche de tratamiento adjuntado con éxito!');
       } else {
-        alert('Error al subir la imagen');
+        alert(`Error al subir la imagen: ${data.detail || 'Formato no permitido'}`);
       }
     } catch (err) {
       alert('Error de conexión subiendo afiche');
     } finally {
-      setSubiendoImagen(false);
+      setSubiendoId(null);
     }
   };
 
@@ -283,13 +306,19 @@ export default function BotConfigPage() {
 
   const handleActualizarChatbotCampo = async (id, campo, valor) => {
     try {
-      await authFetch(`${API_ENDPOINTS.BOT_CONFIG_CHATBOT}/${id}`, {
+      const res = await authFetch(`${API_ENDPOINTS.BOT_CONFIG_CHATBOT}/${id}`, {
         method: 'PUT',
         body: JSON.stringify({ [campo]: valor })
       });
-      setChatbotItems(prev => prev.map(c => c.id === id ? { ...c, [campo]: valor } : c));
+      if (res.ok) {
+        setChatbotItems(prev => prev.map(c => c.id === id ? { ...c, [campo]: valor } : c));
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(`❌ No se pudo guardar el cambio: ${errData.detail || 'Error en el servidor'}`);
+      }
     } catch (err) {
       console.error('Error actualizando chatbot item:', err);
+      alert('Error de conexión al guardar el cambio.');
     }
   };
 
@@ -343,7 +372,7 @@ export default function BotConfigPage() {
             <div>
               <h1 className="text-2xl sm:text-3xl font-black tracking-tight">Personalización del Bot</h1>
               <p className="text-xs text-gray-400 font-bold uppercase tracking-widest mt-0.5">
-                Ajusta los precios en COP, horarios y afiches que tu bot responde en WhatsApp
+                Ajusta las tarifas, horarios y afiches que tu bot responde en WhatsApp
               </p>
             </div>
           </div>
@@ -408,7 +437,7 @@ export default function BotConfigPage() {
           <div className="space-y-6">
             <div className="flex justify-between items-center bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
               <div>
-                <h2 className="text-lg font-black text-gray-900">Tratamientos Clínicos y Precios (COP)</h2>
+                <h2 className="text-lg font-black text-gray-900">Tratamientos Clínicos y Tarifas</h2>
                 <p className="text-xs text-gray-400 font-medium mt-0.5">
                   Cuando un paciente pregunte por un tratamiento, el bot responderá al instante con este precio exacto.
                 </p>
@@ -444,7 +473,7 @@ export default function BotConfigPage() {
                       </div>
 
                       <div>
-                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Precio en COP</label>
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">Precio / Tarifa</label>
                         <input
                           type="text"
                           defaultValue={srv.precio}
@@ -491,11 +520,12 @@ export default function BotConfigPage() {
                         <label className="w-28 h-28 border-2 border-dashed border-gray-200 hover:border-black rounded-2xl flex flex-col items-center justify-center cursor-pointer transition-all bg-gray-50/50 p-2 text-center">
                           <ImageIcon size={18} className="text-gray-400 mb-1" />
                           <span className="text-[9px] font-bold text-gray-500 leading-tight">
-                            + Afiche
+                            {subiendoId === `servicio_${srv.id}` ? 'Subiendo...' : '+ Afiche'}
                           </span>
                           <input 
                             type="file" 
                             accept="image/*" 
+                            disabled={subiendoId === `servicio_${srv.id}`}
                             onChange={(e) => handleSubirAficheAServicio(srv.id, e.target.files[0])} 
                             className="hidden" 
                           />
@@ -752,11 +782,12 @@ export default function BotConfigPage() {
                       <label className="w-32 h-32 border-2 border-dashed border-gray-200 hover:border-black rounded-2xl flex flex-col items-center justify-center cursor-pointer transition-all bg-gray-50/50 p-2 text-center">
                         <ImageIcon size={20} className="text-gray-400 mb-1" />
                         <span className="text-[10px] font-bold text-gray-500 leading-tight">
-                          {subiendoImagen ? 'Subiendo...' : '+ Adjuntar Afiche'}
+                          {subiendoId === `chatbot_${item.id}` ? 'Subiendo...' : '+ Adjuntar Afiche'}
                         </span>
                         <input 
                           type="file" 
                           accept="image/*" 
+                          disabled={subiendoId === `chatbot_${item.id}`}
                           onChange={(e) => handleSubirAficheACard(item.id, e.target.files[0])} 
                           className="hidden" 
                         />
@@ -809,13 +840,13 @@ export default function BotConfigPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-400 block mb-1">Precio Oficial (COP)</label>
+                  <label className="text-xs font-bold text-gray-400 block mb-1">Precio / Tarifa</label>
                   <input
                     type="text"
                     required
                     value={nuevoServicio.precio}
                     onChange={(e) => setNuevoServicio({ ...nuevoServicio, precio: e.target.value })}
-                    placeholder="Ej: COP 100.000"
+                    placeholder="Ej: $100.000, $50 USD o Según valoración"
                     className="w-full p-3 bg-gray-50 rounded-xl text-sm font-bold text-green-700 border-none outline-none focus:ring-2 focus:ring-black/10"
                   />
                 </div>
@@ -908,15 +939,15 @@ export default function BotConfigPage() {
                   <label className="w-full p-4 border-2 border-dashed border-gray-200 hover:border-black rounded-2xl flex flex-col items-center justify-center cursor-pointer transition-all">
                     <ImageIcon size={24} className="text-gray-400 mb-1" />
                     <span className="text-xs font-bold text-gray-600">
-                      {subiendoImagen ? 'Subiendo imagen...' : nuevoChatbot.link_imagen ? '✓ Afiche cargado' : 'Subir imagen / foto de promoción'}
+                      {subiendoId === 'modal_nuevo' ? 'Subiendo imagen...' : nuevoChatbot.link_imagen ? '✓ Afiche cargado' : 'Subir imagen / foto de promoción'}
                     </span>
-                    <input type="file" accept="image/*" onChange={handleSubirAfiche} className="hidden" />
+                    <input type="file" accept="image/*" disabled={subiendoId === 'modal_nuevo'} onChange={handleSubirAfiche} className="hidden" />
                   </label>
                 </div>
 
                 <button
                   type="submit"
-                  disabled={subiendoImagen}
+                  disabled={subiendoId === 'modal_nuevo'}
                   className="w-full py-3.5 bg-black text-white rounded-xl font-bold text-sm hover:bg-gray-800 transition-all shadow-lg mt-2 disabled:opacity-50 cursor-pointer"
                 >
                   Guardar Respuesta

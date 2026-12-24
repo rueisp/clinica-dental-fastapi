@@ -3,24 +3,25 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { authFetch, API_BASE_URL } from '@/config/api';
 import { Printer, MessageCircle, CheckCircle, LayoutDashboard } from 'lucide-react';
+import { useUser } from '@/context/UserContext';
 
 export default function ReciboDetalle() {
   const { codigo } = useParams();
+  const codigoPago = Array.isArray(codigo) ? codigo[0] : codigo;
   const router = useRouter();
+  const { user } = useUser();
   const [pago, setPago] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showControls, setShowControls] = useState(true);
-  const [esDoctor, setEsDoctor] = useState(false);
+
+  const esDoctor = Boolean(user);
 
   useEffect(() => {
-    // Detecta de forma segura en cliente si es el odontólogo en sesión
-    if (typeof window !== 'undefined') {
-      setEsDoctor(Boolean(localStorage.getItem('auth_token')));
-    }
+    if (!codigoPago) return;
 
     const fetchPago = async () => {
       try {
-        const res = await authFetch(`${API_BASE_URL}/api/pagos/codigo/${codigo}`);
+        const res = await authFetch(`${API_BASE_URL}/api/pagos/codigo/${codigoPago}`);
         if (res.ok) {
           const data = await res.json();
           setPago(data);
@@ -32,7 +33,7 @@ export default function ReciboDetalle() {
       }
     };
     fetchPago();
-  }, [codigo]);
+  }, [codigoPago]);
 
   if (loading) return <div className="p-10 text-center font-sans">Cargando recibo...</div>;
   if (!pago) return <div className="p-10 text-center text-red-500 font-sans">Recibo no encontrado</div>;
@@ -42,13 +43,14 @@ export default function ReciboDetalle() {
       style: 'currency',
       currency: 'COP',
       minimumFractionDigits: 0
-    }).format(valor);
+    }).format(Number(valor) || 0);
   };
 
   // Formatea la fecha de forma segura sin usar zonas horarias del navegador
   const formatearFechaSegura = (fechaStr) => {
     if (!fechaStr) return '';
-    const partes = fechaStr.split('T')[0].split('-');
+    const fechaLimpia = String(fechaStr).split('T')[0].split(' ')[0];
+    const partes = fechaLimpia.split('-');
     if (partes.length === 3) {
       const [anio, mes, dia] = partes;
       return `${dia}/${mes}/${anio}`;
@@ -57,7 +59,8 @@ export default function ReciboDetalle() {
   };
 
   const enviarWhatsApp = () => {
-    const urlRecibo = window.location.href;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const urlRecibo = `${origin}/pagos/recibo/${pago.codigo || codigoPago}`;
     const nombreEmisor = (pago.clinica_nombre || 'RECIBO DE PAGO').toUpperCase();
     
     const textoPlano = `🧾 *${nombreEmisor}*\n\n*Paciente:* ${pago.paciente_nombre}\n*Monto:* ${formatearMoneda(pago.monto)}\n*Concepto:* ${pago.concepto}\n\n📎 *Ver recibo detallado:* ${urlRecibo}`;
@@ -67,12 +70,12 @@ export default function ReciboDetalle() {
     const telLimpio = telefonoOriginal.replace(/\D/g, '');
     
     if (!telLimpio) {
-      window.open(`https://wa.me/?text=${mensaje}`, '_blank');
+      window.open(`https://wa.me/?text=${mensaje}`, '_blank', 'noopener,noreferrer');
     } else {
       const telFinal = (telefonoOriginal.trim().startsWith('+') || telLimpio.startsWith('57')) 
         ? telLimpio 
         : `57${telLimpio}`;
-      window.open(`https://wa.me/${telFinal}?text=${mensaje}`, '_blank');
+      window.open(`https://wa.me/${telFinal}?text=${mensaje}`, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -101,7 +104,7 @@ export default function ReciboDetalle() {
             <div className="text-gray-400 text-[10px] uppercase tracking-widest flex items-center gap-2">
               <span>{formatearFechaSegura(pago.fecha)}</span> 
               <span className="text-gray-600">•</span>
-              <span>{pago.hora ? pago.hora.substring(0, 5) : ''}</span>
+              <span>{String(pago.hora || '').substring(0, 5)}</span>
             </div>
           </div>
         </div>
@@ -164,7 +167,12 @@ export default function ReciboDetalle() {
           {/* 1. Botón Dashboard (Solo para el Doctor) */}
           {esDoctor && (
             <>
-              <button onClick={() => router.push('/dashboard')} className="flex flex-col items-center gap-1 group cursor-pointer">
+              <button 
+                type="button"
+                aria-label="Ir al Dashboard"
+                onClick={() => router.push('/dashboard')} 
+                className="flex flex-col items-center gap-1 group cursor-pointer"
+              >
                 <div className="p-2 bg-gray-100 text-gray-600 rounded-full group-hover:bg-black group-hover:text-white transition-colors">
                   <LayoutDashboard size={20} />
                 </div>
@@ -175,7 +183,12 @@ export default function ReciboDetalle() {
           )}
 
           {/* 2. Botón WhatsApp (Para ambos) */}
-          <button onClick={enviarWhatsApp} className="flex flex-col items-center gap-1 group">
+          <button 
+            type="button"
+            aria-label="Compartir recibo por WhatsApp"
+            onClick={enviarWhatsApp} 
+            className="flex flex-col items-center gap-1 group cursor-pointer"
+          >
             <div className="p-2 bg-green-50 text-green-600 rounded-full group-hover:bg-green-600 group-hover:text-white transition-colors">
               <MessageCircle size={20} />
             </div>
@@ -183,7 +196,12 @@ export default function ReciboDetalle() {
           </button>
 
           {/* 3. Botón Imprimir (Para ambos) */}
-          <button onClick={() => window.print()} className="flex flex-col items-center gap-1 group">
+          <button 
+            type="button"
+            aria-label="Imprimir recibo"
+            onClick={() => window.print()} 
+            className="flex flex-col items-center gap-1 group cursor-pointer"
+          >
             <div className="p-2 bg-gray-100 text-gray-600 rounded-full group-hover:bg-black group-hover:text-white transition-colors">
               <Printer size={20} />
             </div>

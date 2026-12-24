@@ -36,14 +36,14 @@ export default function RootLayout({ children }) {
       </head>
       <body className="bg-gray-100 antialiased">
         <UserProvider> 
-          <div className="flex flex-col md:flex-row min-h-screen">
+          <div className="flex flex-col xl:flex-row min-h-screen">
             {!isPublicRoute && <Sidebar />}
 
             <main 
-              className={`flex-1 w-full ${
+              className={`flex-1 min-w-0 ${
                 isPublicRoute 
-                  ? 'lg:ml-0 p-0' 
-                  : 'p-4 lg:p-8 lg:ml-80 pt-16 lg:pt-8'
+                  ? 'xl:ml-0 p-0' 
+                  : 'p-4 pt-16 xl:p-8 xl:ml-80 xl:pt-8'
               }`}
             >
               {children}

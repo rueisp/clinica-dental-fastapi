@@ -29,16 +29,32 @@ function NuevoPagoForm() {
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
-    // Solo busca si el doctor está escribiendo y no ha fijado un paciente ya seleccionado
-    if (busqueda.length > 1 && !form.paciente_id) {
+    const termino = busqueda.trim();
+    if (termino.length > 1 && !form.paciente_id) {
+      const controller = new AbortController();
       const timer = setTimeout(async () => {
-        const res = await authFetch(`${API_ENDPOINTS.PACIENTES}?search=${busqueda}`);
-        if (res.ok) {
-          const data = await res.json();
-          setPacientes(data.pacientes || []);
+        try {
+          const res = await authFetch(
+            `${API_ENDPOINTS.PACIENTES}?search=${encodeURIComponent(termino)}`,
+            { signal: controller.signal }
+          );
+          if (res.ok) {
+            const data = await res.json();
+            setPacientes(data.pacientes || []);
+          }
+        } catch (err) {
+          if (err.name !== 'AbortError') {
+            console.error('Error buscando pacientes:', err);
+          }
         }
       }, 300);
-      return () => clearTimeout(timer);
+
+      return () => {
+        clearTimeout(timer);
+        controller.abort();
+      };
+    } else {
+      setPacientes([]);
     }
   }, [busqueda, form.paciente_id]);
 
@@ -57,17 +73,24 @@ function NuevoPagoForm() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (guardando) return;
+
+    const montoNum = parseFloat(form.monto);
+    if (isNaN(montoNum) || montoNum <= 0) {
+      alert('Por favor ingresa un monto válido mayor a 0.');
+      return;
+    }
+
     setGuardando(true);
     
     const datosParaEnviar = {
       paciente_id: form.paciente_id,
-      paciente_nombre: form.paciente_nombre,
-      monto: parseFloat(form.monto),
+      paciente_nombre: form.paciente_nombre.trim(),
+      monto: montoNum,
       metodo_pago: form.metodo_pago,
-      concepto: form.concepto,
+      concepto: form.concepto.trim(),
       fecha: form.fecha,
-      telefono: form.telefono,
-      observacion: form.observacion,
+      telefono: form.telefono.trim(),
+      observacion: form.observacion.trim(),
       es_rapido: form.es_rapido
     };
 
@@ -79,7 +102,11 @@ function NuevoPagoForm() {
 
       if (res.ok) {
         const pagoCreado = await res.json();
-        router.push(`/pagos/recibo/${pagoCreado.codigo}`);
+        if (pagoCreado?.codigo) {
+          router.push(`/pagos/recibo/${pagoCreado.codigo}`);
+        } else {
+          router.push('/pagos');
+        }
       } else {
         const errorData = await res.json().catch(() => ({}));
         alert(`Error: ${errorData.detail || 'No se pudo registrar el pago'}`);
@@ -126,12 +153,14 @@ function NuevoPagoForm() {
                   type="button"
                   onClick={() => {
                     setBusqueda('');
+                    setPacientes([]);
+                    setMostrarSugerencias(false);
                     setForm({
                       ...form,
                       paciente_id: null,
                       paciente_nombre: '',
                       telefono: '',
-                      es_rapido: true
+                      es_rapido: esRapidoParam
                     });
                   }}
                   className="absolute right-3 top-3 text-gray-400 hover:text-black transition-colors"

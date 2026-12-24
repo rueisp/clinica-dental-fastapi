@@ -38,8 +38,6 @@ export default function LoginPage() {
           localStorage.setItem('user_permissions', JSON.stringify(data.permissions));
         }
 
-        console.log('✅ Login exitoso, redirigiendo...');
-        
         // Recarga completa para que UserContext inicialice limpio con la nueva sesión
         window.location.href = '/dashboard'; 
       } else {
@@ -73,6 +71,8 @@ export default function LoginPage() {
             <label className="block text-gray-700 mb-2">Usuario</label>
             <input
               type="text"
+              autoFocus
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -84,6 +84,7 @@ export default function LoginPage() {
             <label className="block text-gray-700 mb-2">Contraseña</label>
             <input
               type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"

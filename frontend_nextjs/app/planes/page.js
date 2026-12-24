@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { authFetch, API_BASE_URL, API_ENDPOINTS } from '@/config/api';
 import { Calendar, Users, TrendingUp, CreditCard } from 'lucide-react';
 import AuthGuard from '@/components/AuthGuard';
+import { useUser } from '@/context/UserContext';
 
 export default function PlanesPage() {
   const [planActual, setPlanActual] = useState(null);
@@ -11,6 +12,8 @@ export default function PlanesPage() {
   const [loading, setLoading] = useState(true);
   const [moneda, setMoneda] = useState('COP'); 
   const [billingCycle, setBillingCycle] = useState('mensual');
+  const [procesandoId, setProcesandoId] = useState(null);
+  const { refreshUser } = useUser();
   const router = useRouter();
 
   useEffect(() => {
@@ -25,7 +28,12 @@ export default function PlanesPage() {
         const data = await resPlan.json();
         setPlanActual(data);
         if (data.permissions) {
-          localStorage.setItem('user_permissions', JSON.stringify(data.permissions));
+          try {
+            localStorage.setItem('user_permissions', JSON.stringify(data.permissions));
+          } catch (_) {}
+          if (refreshUser) {
+            refreshUser();
+          }
         }
       }
 
@@ -43,11 +51,13 @@ export default function PlanesPage() {
   };
 
   const handleCambiarPlan = async (plan) => {
-    const precioMostrar = moneda === 'COP'
-      ? `$${plan.precio_cop.toLocaleString('es-CO')} COP`
-      : `$${plan.precio_mensual} USD`;
+    if (procesandoId) return;
 
-    const mensajeConfirmar = plan.precio_cop > 0 
+    const precioMostrar = moneda === 'COP'
+      ? `$${Number(plan.precio_cop || 0).toLocaleString('es-CO')} COP`
+      : `$${Number(plan.precio_mensual || 0)} USD`;
+
+    const mensajeConfirmar = Number(plan.precio_cop || 0) > 0 
       ? `⚠️ ATENCIÓN: Estás a punto de solicitar el plan "${plan.nombre.replace('_', ' ').toUpperCase()}".\n\n` +
         `• Valor: ${precioMostrar}\n` +
         `• Duración: ${plan.duracion_dias === 365 ? '1 Año' : '1 Mes'}\n\n` +
@@ -57,6 +67,7 @@ export default function PlanesPage() {
 
     if (!confirm(mensajeConfirmar)) return;
 
+    setProcesandoId(plan.id);
     try {
       const res = await authFetch(`${API_BASE_URL}/api/usuarios/cambiar-plan`, {
         method: 'PUT',
@@ -68,7 +79,7 @@ export default function PlanesPage() {
       if (res.ok) {
         if (data.status === 'pending_payment') {
           alert('Solicitud registrada. Por favor, procede a adjuntar el comprobante de pago.');
-          router.push(`/planes/reportar?plan_id=${plan.id}&plan_nombre=${plan.nombre}&moneda=${moneda}`);
+          router.push(`/planes/reportar?plan_id=${plan.id}&plan_nombre=${encodeURIComponent(plan.nombre)}&moneda=${moneda}`);
         } else {
           alert('✅ Plan activado correctamente');
           router.replace('/dashboard');
@@ -81,6 +92,8 @@ export default function PlanesPage() {
       }
     } catch (error) {
       alert('Error de conexión con el servidor.');
+    } finally {
+      setProcesandoId(null);
     }
   };
 
@@ -140,8 +153,8 @@ export default function PlanesPage() {
                   <p className="text-xs text-gray-400">Valor</p>
                   <p className="font-bold">
                     {moneda === 'COP'
-                      ? `$${planActual.plan_precio.toLocaleString('es-CO')}`
-                      : `$${planActual.plan_precio_usd || 0} USD`
+                      ? `$${Number(planActual.plan_precio || 0).toLocaleString('es-CO')}`
+                      : `$${Number(planActual.plan_precio_usd || 0)} USD`
                     }
                     {planActual.es_anual ? '/año' : '/mes'}
                   </p>
@@ -169,13 +182,13 @@ export default function PlanesPage() {
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-gray-500">Progreso</span>
                 <span className={`font-bold ${planVencidoActual ? 'text-red-600' : 'text-blue-600'}`}>
-                  {planActual.porcentaje_progreso}%
+                  {Math.min(100, Math.max(0, Number(planActual.porcentaje_progreso) || 0))}%
                 </span>
               </div>
               <div className="w-full bg-gray-100 rounded-full h-2">
                 <div 
                   className={`rounded-full h-2 ${planVencidoActual ? 'bg-red-500' : 'bg-blue-500'}`} 
-                  style={{ width: `${planActual.porcentaje_progreso}%` }} 
+                  style={{ width: `${Math.min(100, Math.max(0, Number(planActual.porcentaje_progreso) || 0))}%` }} 
                 />
               </div>
             </div>
@@ -271,11 +284,11 @@ export default function PlanesPage() {
                   </div>
                   
                   <p className="text-2xl font-black text-blue-600 mb-4">
-                    {plan.precio_cop === 0 
+                    {Number(plan.precio_cop || 0) === 0 
                       ? 'Gratis' 
                       : moneda === 'COP'
-                        ? `$${plan.precio_cop.toLocaleString('es-CO')}`
-                        : `$${plan.precio_mensual} USD`
+                        ? `$${Number(plan.precio_cop || 0).toLocaleString('es-CO')}`
+                        : `$${Number(plan.precio_mensual || 0)} USD`
                     }
                     <span className="text-xs text-gray-500 font-normal">
                       {plan.duracion_dias === 365 ? '/año' : plan.duracion_dias === 7 ? '/7 días' : '/mes'}
@@ -284,15 +297,15 @@ export default function PlanesPage() {
 
                   <ul className="space-y-2.5 mb-6 text-xs">
                     {/* Asistente de WhatsApp */}
-                    <li className={`flex items-center gap-2 font-bold ${(plan.nombre === 'trial' || plan.nombre.includes('ultra')) ? 'text-green-700 bg-green-50 p-2 rounded-xl border border-green-100' : 'text-gray-400 italic'}`}>
-                      <span>{(plan.nombre === 'trial' || plan.nombre.includes('ultra')) ? '🤖' : '🔒'}</span> 
-                      <span>Asistente WhatsApp IA 24/7 {!(plan.nombre === 'trial' || plan.nombre.includes('ultra')) && '(ULTRA)'}</span>
+                    <li className={`flex items-center gap-2 font-bold ${(plan.can_use_bot || plan.nombre === 'trial') ? 'text-green-700 bg-green-50 p-2 rounded-xl border border-green-100' : 'text-gray-400 italic'}`}>
+                      <span>{(plan.can_use_bot || plan.nombre === 'trial') ? '🤖' : '🔒'}</span> 
+                      <span>Asistente WhatsApp IA 24/7 {!(plan.can_use_bot || plan.nombre === 'trial') && '(ULTRA)'}</span>
                     </li>
 
                     {/* Personalización de Respuestas */}
-                    <li className={`flex items-center gap-2 ${(plan.nombre === 'trial' || plan.nombre.includes('ultra')) ? 'text-gray-800 font-semibold' : 'text-gray-400 italic'}`}>
-                      <span>{(plan.nombre === 'trial' || plan.nombre.includes('ultra')) ? '⚙️' : '🔒'}</span> 
-                      <span>Personaliza respuestas automáticas del Bot WhatsApp {!(plan.nombre === 'trial' || plan.nombre.includes('ultra')) && '(ULTRA)'}</span>
+                    <li className={`flex items-center gap-2 ${(plan.can_use_bot || plan.nombre === 'trial') ? 'text-gray-800 font-semibold' : 'text-gray-400 italic'}`}>
+                      <span>{(plan.can_use_bot || plan.nombre === 'trial') ? '⚙️' : '🔒'}</span> 
+                      <span>Personaliza respuestas automáticas del Bot WhatsApp {!(plan.can_use_bot || plan.nombre === 'trial') && '(ULTRA)'}</span>
                     </li>
 
                     <li className="flex items-center gap-2 text-gray-700">
@@ -327,14 +340,16 @@ export default function PlanesPage() {
                   ) : planVencido ? (
                     /* SI EL PLAN ESTÁ VENCIDO: LIBERTAD TOTAL DE ELECCIÓN */
                     <button
+                      type="button"
+                      disabled={procesandoId === plan.id}
                       onClick={() => handleCambiarPlan(plan)}
-                      className={`w-full py-2.5 rounded-xl font-bold text-xs transition shadow-md cursor-pointer flex items-center justify-center gap-1.5 ${
+                      className={`w-full py-2.5 rounded-xl font-bold text-xs transition shadow-md cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed ${
                         esPlanActual 
                           ? 'bg-blue-600 hover:bg-blue-700 text-white' 
                           : 'bg-black hover:bg-gray-800 text-white'
                       }`}
                     >
-                      {esPlanActual ? '🔄 Renovar este plan' : 'Seleccionar este plan'}
+                      {procesandoId === plan.id ? 'Procesando...' : esPlanActual ? '🔄 Renovar este plan' : 'Seleccionar este plan'}
                     </button>
                   ) : esPlanActual ? (
                     /* PLAN ACTIVO ACTUAL */
@@ -344,10 +359,12 @@ export default function PlanesPage() {
                   ) : esMejora ? (
                     /* MEJORA EN PLAN VIGENTE */
                     <button
+                      type="button"
+                      disabled={procesandoId === plan.id}
                       onClick={() => handleCambiarPlan(plan)}
-                      className="w-full bg-purple-600 hover:bg-purple-700 text-white py-2.5 rounded-xl font-bold text-xs transition shadow-md shadow-purple-100 cursor-pointer flex items-center justify-center gap-1.5"
+                      className="w-full bg-purple-600 hover:bg-purple-700 text-white py-2.5 rounded-xl font-bold text-xs transition shadow-md shadow-purple-100 cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <span>🚀 Mejorar a este plan</span>
+                      <span>{procesandoId === plan.id ? 'Procesando...' : '🚀 Mejorar a este plan'}</span>
                     </button>
                   ) : (
                     /* BLOQUEADO SOLO SI TIENE OTRO PLAN ACTIVO DE MAYOR VALOR */

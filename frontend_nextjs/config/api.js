@@ -89,6 +89,14 @@ export const API_ENDPOINTS = {
   WHATSAPP_CONECTAR: `${API_BASE_URL}/api/whatsapp/conectar`,
   WHATSAPP_DESCONECTAR: `${API_BASE_URL}/api/whatsapp/desconectar`,
   WHATSAPP_ENVIAR: `${API_BASE_URL}/api/whatsapp/enviar-mensaje`,
+  WHATSAPP_NOTA_INTERNA: `${API_BASE_URL}/api/whatsapp/nota-interna`,
+// WhatsApp Meta Cloud API (Embedded Signup v4)
+  WHATSAPP_META_ESTADO: `${API_BASE_URL}/api/whatsapp/meta/estado`,
+  WHATSAPP_META_CONECTAR: `${API_BASE_URL}/api/whatsapp/meta/conectar`,
+  WHATSAPP_META_DESCONECTAR: `${API_BASE_URL}/api/whatsapp/meta/desconectar`,
+  WHATSAPP_META_VENTANA: (numero) => `${API_BASE_URL}/api/whatsapp/meta/ventana/${encodeURIComponent(numero)}`,
+  WHATSAPP_META_PLANTILLAS: `${API_BASE_URL}/api/whatsapp/meta/plantillas`,
+  WHATSAPP_META_ENVIAR_PLANTILLA: `${API_BASE_URL}/api/whatsapp/meta/enviar-plantilla`,
   // 🤖 Configuración Personalizada del Bot
   BOT_CONFIG_GENERAL: `${API_BASE_URL}/api/bot-config/general`,
   BOT_CONFIG_SERVICIOS: `${API_BASE_URL}/api/bot-config/servicios`,

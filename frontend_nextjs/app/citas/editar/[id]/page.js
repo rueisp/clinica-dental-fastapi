@@ -88,25 +88,31 @@ export default function EditarCita() {
   
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [eliminando, setEliminando] = useState(false);
   const [pacientes, setPacientes] = useState([]);
   const [buscarPaciente, setBuscarPaciente] = useState('');
   const [mostrarResultados, setMostrarResultados] = useState(false);
 
-  let timeoutId;
+  const timeoutRef = useRef(null);
 
-  // Buscar pacientes
+  // Limpieza del temporizador al desmontar el componente
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
+  }, []);
+
+  // Buscar pacientes con parseo seguro contra respuestas 5xx
   const buscarPacientes = async (termino) => {
     if (termino.length < 3) return;
     try {
       const response = await authFetch(`${API_BASE_URL}/api/pacientes/?search=${termino}`);
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       setPacientes(data.pacientes || []);
     } catch (err) {
-      console.error('Error:', err);
+      console.error('Error buscando pacientes:', err);
     }
   };
-
-  const timeoutRef = useRef(null);
 
   // Debounce para búsqueda
   const buscarPacientesDebounced = (termino) => {
@@ -171,11 +177,19 @@ export default function EditarCita() {
 
     if (planVencido) {
       alert('⚠️ Tu plan ha expirado. Por favor, renueva tu suscripción para guardar cambios.');
-      router.push('/planes');
+      router.replace('/planes');
       return;
     }
 
-    if (formData.hora < "08:00" || formData.hora > "20:30") {
+    if (!formData.hora) {
+      alert("❌ Por favor selecciona una hora válida para la cita.");
+      return;
+    }
+
+    // Validación numérica en minutos (inmune a formatos sin cero inicial como '9:00')
+    const [h, m] = formData.hora.split(':').map(Number);
+    const minutos = (h * 60) + (m || 0);
+    if (minutos < (8 * 60) || minutos > (20 * 60 + 30)) {
       alert("❌ El horario de atención permitido es de 08:00 AM a 08:30 PM. Por favor, verifica la hora seleccionada (asegúrate de haber elegido PM si es por la tarde).");
       return;
     }
@@ -213,24 +227,29 @@ export default function EditarCita() {
   const eliminarCita = async () => {
     if (planVencido) {
       alert('⚠️ Tu plan ha expirado. Por favor, renueva tu suscripción para realizar cambios en tus citas.');
-      router.push('/planes');
+      router.replace('/planes');
       return;
     }
 
+    if (eliminando) return;
     if (!confirm('¿Eliminar esta cita?')) return;
     
+    setEliminando(true);
     try {
       const response = await authFetch(`${API_BASE_URL}/api/citas/${citaId}`, {
         method: 'DELETE'
       });
       
       if (response.ok) {
-        router.push(`/dashboard?fecha=${formData.fecha}`);
+        router.replace(`/dashboard?fecha=${formData.fecha}`);
       } else {
-        alert('Error al eliminar');
+        const error = await response.json().catch(() => ({}));
+        alert(`Error al eliminar: ${error.detail || 'No se pudo eliminar la cita'}`);
       }
     } catch (err) {
-      alert('Error de conexión');
+      alert('Error de conexión con el servidor');
+    } finally {
+      setEliminando(false);
     }
   };
   
@@ -359,19 +378,21 @@ export default function EditarCita() {
                 type="submit" 
                 texto={saving ? 'Guardando...' : 'Guardar Cambios'} 
                 variant="primary" 
-                disabled={saving}
+                disabled={saving || eliminando}
                 className="flex-1"
               />
               <Button 
-                texto="Eliminar" 
+                texto={eliminando ? 'Eliminando...' : 'Eliminar'} 
                 variant="danger" 
                 onClick={eliminarCita}
+                disabled={saving || eliminando}
                 className="flex-1"
               />
               <Button 
                 texto="Cancelar" 
                 variant="secondary" 
                 onClick={() => router.replace(`/dashboard?fecha=${formData.fecha}`)}
+                disabled={saving || eliminando}
                 className="flex-1"
               />
             </div>

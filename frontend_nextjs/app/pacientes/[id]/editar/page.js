@@ -11,12 +11,13 @@ import { authFetch, parseApiResponse, API_ENDPOINTS } from '@/config/api';
 import AuthGuard from '@/components/AuthGuard';
 import { useUser } from '@/context/UserContext';
 
-
 export default function EditarPaciente() {
   const { id } = useParams();
+  const pacienteId = Array.isArray(id) ? id[0] : id;
   const router = useRouter();
   const { user, loading: userLoading } = useUser();
   const dentigramaRef = useRef();
+  const alertaEmitidaRef = useRef(false);
   const [paciente, setPaciente] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -24,38 +25,57 @@ export default function EditarPaciente() {
   const [imagenPreview, setImagenPreview] = useState(null);
 
   // Candado de seguridad preventivo si el plan venció
-  const planVencido = !user?.is_admin && (
-    !user?.plan_info || 
-    user?.plan_info?.status !== 'active' || 
-    user?.plan_info?.dias_restantes <= 0
+  const planVencido = Boolean(
+    !userLoading &&
+    user &&
+    !user?.is_admin &&
+    (!user?.plan_info ||
+      user?.plan_info?.status !== 'active' ||
+      user?.plan_info?.dias_restantes <= 0)
   );
 
   useEffect(() => {
-    if (!userLoading && planVencido) {
+    if (planVencido && !alertaEmitidaRef.current) {
+      alertaEmitidaRef.current = true;
       alert('⚠️ Tu plan ha expirado. Por favor, renueva tu suscripción para editar pacientes.');
       router.replace('/planes');
     }
-  }, [planVencido, userLoading, router]);
+  }, [planVencido, router]);
 
-// --- ESTADOS DE PERMISOS ---
-  const [canUseOdontogram, setCanUseOdontogram] = useState(true);
+  // --- ESTADOS DE PERMISOS (Gating seguro por defecto en false) ---
+  const [canUseOdontogram, setCanUseOdontogram] = useState(false);
   const [modalOdontograma, setModalOdontograma] = useState(false);
 
   useEffect(() => {
-    const isAdmin = localStorage.getItem('is_admin') === 'true' || user?.is_admin;
-    if (isAdmin) {
+    if (user?.is_admin) {
       setCanUseOdontogram(true);
-    } else {
-      const perms = JSON.parse(localStorage.getItem('user_permissions') || '{}');
-      if (perms.can_use_odontogram !== undefined) setCanUseOdontogram(perms.can_use_odontogram);
+      return;
+    }
+
+    if (user?.permissions?.can_use_odontogram !== undefined) {
+      setCanUseOdontogram(Boolean(user.permissions.can_use_odontogram));
+      return;
+    }
+
+    try {
+      const permsRaw = localStorage.getItem('user_permissions');
+      const perms = permsRaw ? JSON.parse(permsRaw) : {};
+      if (perms?.can_use_odontogram !== undefined) {
+        setCanUseOdontogram(Boolean(perms.can_use_odontogram));
+      }
+    } catch (_) {
+      setCanUseOdontogram(false);
     }
   }, [user]);
 
   useEffect(() => {
+    if (userLoading || planVencido || !pacienteId) return;
+
     // 2. Cargar datos del paciente de forma segura
     const fetchPaciente = async () => {
+      setLoading(true);
       try {
-        const response = await authFetch(API_ENDPOINTS.PACIENTE_BY_ID(id));
+        const response = await authFetch(API_ENDPOINTS.PACIENTE_BY_ID(pacienteId));
         const { ok, error, data } = await parseApiResponse(response);
 
         if (!ok) {
@@ -63,13 +83,13 @@ export default function EditarPaciente() {
           router.replace('/pacientes');
           return;
         }
-        
+
         setPaciente(data);
         if (data.imagen_perfil_url) {
           setImagenPreview(data.imagen_perfil_url);
         }
       } catch (err) {
-        console.error("Error fetching paciente:", err);
+        console.error('Error fetching paciente:', err);
         alert('Error de conexión al cargar los datos del paciente');
         router.replace('/pacientes');
       } finally {
@@ -77,8 +97,8 @@ export default function EditarPaciente() {
       }
     };
 
-    if (id) fetchPaciente();
-  }, [id, router]);
+    fetchPaciente();
+  }, [pacienteId, userLoading, planVencido, router]);
 
   const handleChange = (name, value) => {
     setPaciente(prev => ({ ...prev, [name]: value }));
@@ -121,9 +141,9 @@ export default function EditarPaciente() {
             let valor = paciente[campo];
             if (campo === 'fecha_nacimiento' && typeof valor === 'string' && valor.includes('/')) {
               const [dia, mes, anio] = valor.split('/');
-              valor = `${anio}-${mes}-${dia}`;
+              valor = `${anio}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;
             }
-            formData.append(campo, valor);
+            formData.append(campo, String(valor));
         }
       });
       
@@ -132,7 +152,7 @@ export default function EditarPaciente() {
       if (paciente.eliminar_imagen === 'true') formData.append('eliminar_imagen', 'true');
 
       // 🔑 Petición limpia con authFetch a la API
-      const response = await authFetch(API_ENDPOINTS.PACIENTE_BY_ID(id), {
+      const response = await authFetch(API_ENDPOINTS.PACIENTE_BY_ID(pacienteId), {
         method: 'PUT',
         body: formData
       });

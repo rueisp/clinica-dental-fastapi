@@ -32,6 +32,7 @@ class Usuario(Base):
     limites_diarios = relationship('LimiteDiario', back_populates='usuario', cascade='all, delete-orphan')
     pagos_registrados = relationship('PagoClinico', back_populates='usuario')
     citas = relationship('Cita', back_populates='odontologo')
+    meta_whatsapp_cuenta = relationship('MetaWhatsappCuenta', back_populates='odontologo', uselist=False, cascade="all, delete-orphan")
 
 # ============================================================
 # MODELO: SUBSCRIPTION (Vigencia y Estado del Plan del Doctor)
@@ -205,3 +206,21 @@ class PagoSuscripcion(Base):
     fecha_reporte = Column(DateTime, default=func.now())
     fecha_aprobacion = Column(DateTime, nullable=True)
     observacion_admin = Column(Text, nullable=True)
+
+# ============================================================
+# MODELO: META WHATSAPP CUENTA (Credenciales Cloud API por Doctor)
+# ============================================================
+class MetaWhatsappCuenta(Base):
+    __tablename__ = 'meta_whatsapp_cuentas'
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    odontologo_id = Column(UUID(as_uuid=True), ForeignKey('usuarios.id', ondelete="CASCADE"), unique=True, nullable=False, index=True)
+    waba_id = Column(String(64), nullable=False)
+    phone_number_id = Column(String(64), unique=True, nullable=False, index=True)
+    display_phone_number = Column(String(32), nullable=True)
+    access_token = Column(Text, nullable=False)
+    activo = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
+    odontologo = relationship('Usuario', back_populates='meta_whatsapp_cuenta')    

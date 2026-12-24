@@ -4,7 +4,6 @@ import { useState, useEffect, Suspense, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Home, Calendar, User, Phone, MessageSquare, Search } from 'lucide-react';
 import Link from 'next/link';
-import Button from '@/app/components/ui/Button';
 import { API_BASE_URL, authFetch } from '@/config/api';
 import { getFechaHoyLocal, formatearFechaVisual } from '@/app/utils/fechas';
 // Ubicación: frontend_nextjs/app/citas/nueva/page.js (cabecera de imports)
@@ -103,7 +102,7 @@ function NuevaCitaForm() {
       if (!response.ok) {
         if (response.status === 401) {
           alert("Tu sesión ha expirado. Por favor, inicia sesión nuevamente.");
-          router.push('/login');
+          router.replace('/login');
           return;
         }
         throw new Error(`Error del servidor: ${response.status}`);
@@ -154,7 +153,15 @@ function NuevaCitaForm() {
     }
 
     // 2. Validación de horario de atención permitido (08:00 AM a 08:30 PM)
-    if (formData.hora < "08:00" || formData.hora > "20:30") {
+    if (!formData.hora) {
+      alert("❌ Por favor selecciona una hora válida para la cita.");
+      return;
+    }
+
+    // Validación numérica en minutos (inmune a formatos sin cero inicial como '9:00')
+    const [h, m] = formData.hora.split(':').map(Number);
+    const minutos = (h * 60) + (m || 0);
+    if (minutos < (8 * 60) || minutos > (20 * 60 + 30)) {
       alert("❌ El horario de atención permitido es de 08:00 AM a 08:30 PM. Por favor, verifica la hora seleccionada (asegúrate de haber elegido PM si es por la tarde).");
       return;
     }
@@ -180,7 +187,7 @@ function NuevaCitaForm() {
       fecha: fechaParaEnviar,
       hora: formData.hora,
       motivo: formData.motivo || "Consulta",
-      doctor: formData.doctor || "Odontólogo General"
+      doctor: formData.doctor?.trim() || null
     };
 
     try {

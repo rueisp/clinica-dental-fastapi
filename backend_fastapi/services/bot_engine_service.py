@@ -314,7 +314,7 @@ async def verificar_silencio_humano(numero: str, ventana_horas: int = 0, instanc
     if ventana_horas <= 0:
         return False
 
-    url = f"{Config.SUPABASE_URL}/rest/v1/historial?numero=eq.{numero}"
+    url = f"{Config.SUPABASE_URL}/rest/v1/historial?numero=eq.{numero}&is_internal=not.is.true"
     if instance:
         url += f"&instance=eq.{instance}"
     url += "&order=created_at.desc&limit=1"
@@ -327,6 +327,9 @@ async def verificar_silencio_humano(numero: str, ventana_horas: int = 0, instanc
                 return False
 
             ultimo = datos[0]
+            if ultimo.get("is_internal") or ultimo.get("mensaje_paciente") == "[Nota Interna]":
+                return False
+
             if ultimo.get("mensaje_paciente") == "[Intervención Doctor/Humano]":
                 created_at_str = ultimo.get("created_at")
                 if created_at_str:
@@ -336,26 +339,39 @@ async def verificar_silencio_humano(numero: str, ventana_horas: int = 0, instanc
             return False
         except Exception:
             return False
-        
-async def registrar_historial_db(numero: str, mensaje: str, respuesta: str, instance: str = None):
+
+
+async def registrar_historial_db(
+    numero: str,
+    mensaje: str,
+    respuesta: str,
+    instance: str = None,
+    is_internal: bool = False
+) -> bool:
     url = f"{Config.SUPABASE_URL}/rest/v1/historial"
     payload = {
         "numero": str(numero),
         "mensaje_paciente": str(mensaje),
-        "respuesta_enviada": str(respuesta)
+        "respuesta_enviada": str(respuesta),
+        "is_internal": bool(is_internal)
     }
     if instance:
         payload["instance"] = str(instance)
 
     async with cliente_http_sesion(timeout=5.0) as client:
         try:
-            await client.post(url, json=payload, headers=SUPABASE_HEADERS)
+            res = await client.post(url, json=payload, headers=SUPABASE_HEADERS)
+            if res.status_code not in (200, 201, 204):
+                print(f"❌ [Supabase Historial HTTP {res.status_code}]: {res.text[:150]}", flush=True)
+                return False
+            return True
         except Exception as e:
             print(f"❌ [Supabase Historial Error]: {e}", flush=True)
+            return False
 
 
 async def obtener_historial_reciente(numero: str, limite: int = 3, instance: str = None) -> str:
-    url = f"{Config.SUPABASE_URL}/rest/v1/historial?numero=eq.{numero}"
+    url = f"{Config.SUPABASE_URL}/rest/v1/historial?numero=eq.{numero}&is_internal=not.is.true"
     if instance:
         url += f"&instance=eq.{instance}"
     url += f"&order=created_at.desc&limit={limite}"
@@ -369,11 +385,97 @@ async def obtener_historial_reciente(numero: str, limite: int = 3, instance: str
             datos.reverse()
             interacciones = [
                 f"Paciente: {reg.get('mensaje_paciente', '')}\nBot: {reg.get('respuesta_enviada', '')}"
-                for reg in datos if reg.get('mensaje_paciente') != "[Intervención Doctor/Humano]"
+                for reg in datos
+                if not reg.get("is_internal")
+                and reg.get("mensaje_paciente") not in ("[Intervención Doctor/Humano]", "[Nota Interna]")
             ]
             return "\n---\n".join(interacciones) or "No hay conversación previa."
         except Exception:
             return "No hay conversación previa."
+
+async def consultar_ventana_24h_paciente(
+    numero: str,
+    instance: str = None,
+    horas_ventana: int = 24
+) -> dict:
+    """
+    Consulta en Supabase historial el último mensaje entrante real del paciente
+    (excluyendo notas internas, intervenciones humanas y vacíos) para determinar
+    si la ventana de atención de 24 horas de Meta Cloud API sigue abierta.
+    """
+    url = f"{Config.SUPABASE_URL}/rest/v1/historial"
+    params: list[tuple[str, str]] = [
+        ("numero", f"eq.{str(numero).strip()}"),
+        ("is_internal", "not.is.true"),
+        ("mensaje_paciente", "not.is.null"),
+        ("mensaje_paciente", "neq.[Intervención Doctor/Humano]"),
+        ("mensaje_paciente", "neq.[Nota Interna]"),
+        ("mensaje_paciente", "neq."),
+        ("select", "mensaje_paciente,created_at,is_internal"),
+        ("order", "created_at.desc"),
+        ("limit", "5"),
+    ]
+    if instance:
+        params.append(("instance", f"eq.{instance}"))
+
+    async with cliente_http_sesion(timeout=6.0) as client:
+        try:
+            res = await client.get(url, params=params, headers=SUPABASE_HEADERS)
+            if res.status_code != 200:
+                print(f"⚠️ [Ventana 24h HTTP {res.status_code}]: {res.text[:150]}", flush=True)
+                return {
+                    "consulta_ok": False,
+                    "abierta": False,
+                    "segundos_restantes": 0,
+                    "horas_transcurridas": None,
+                    "ultimo_mensaje_at": None,
+                }
+
+            datos = res.json() if res.content else []
+            for fila in datos:
+                if fila.get("is_internal"):
+                    continue
+                msg = (fila.get("mensaje_paciente") or "").strip()
+                if not msg or msg in ("[Intervención Doctor/Humano]", "[Nota Interna]"):
+                    continue
+
+                created_at_str = fila.get("created_at")
+                if not created_at_str:
+                    continue
+
+                fecha_msg = datetime.fromisoformat(created_at_str.replace("Z", "+00:00"))
+                if fecha_msg.tzinfo is None:
+                    fecha_msg = fecha_msg.replace(tzinfo=timezone.utc)
+
+                ahora_utc = datetime.now(timezone.utc)
+                transcurrido = ahora_utc - fecha_msg
+                limite_delta = timedelta(hours=horas_ventana)
+                restante_seg = int((limite_delta - transcurrido).total_seconds())
+
+                return {
+                    "consulta_ok": True,
+                    "abierta": restante_seg > 0,
+                    "segundos_restantes": max(0, restante_seg),
+                    "horas_transcurridas": round(transcurrido.total_seconds() / 3600, 2),
+                    "ultimo_mensaje_at": created_at_str,
+                }
+
+            return {
+                "consulta_ok": True,
+                "abierta": False,
+                "segundos_restantes": 0,
+                "horas_transcurridas": None,
+                "ultimo_mensaje_at": None,
+            }
+        except Exception as e:
+            print(f"❌ [Ventana 24h Error]: {e}", flush=True)
+            return {
+                "consulta_ok": False,
+                "abierta": False,
+                "segundos_restantes": 0,
+                "horas_transcurridas": None,
+                "ultimo_mensaje_at": None,
+            }        
                 
 
 async def obtener_respuesta_faq_db(texto_paciente: str, odontologo_id: str = None) -> RespuestaBot | None:
