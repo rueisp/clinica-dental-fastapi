@@ -389,12 +389,19 @@ async def obtener_historial_reciente(numero: str, limite: int = 3, instance: str
             if not datos:
                 return "No hay conversación previa en esta sesión."
             datos.reverse()
-            interacciones = [
-                f"Paciente: {reg.get('mensaje_paciente', '')}\nBot: {reg.get('respuesta_enviada', '')}"
-                for reg in datos
-                if not reg.get("is_internal")
-                and reg.get("mensaje_paciente") not in ("[Intervención Doctor/Humano]", "[Nota Interna]")
-            ]
+            interacciones = []
+            for reg in datos:
+                if reg.get("is_internal"):
+                    continue
+                msg_pac = reg.get("mensaje_paciente", "")
+                resp_bot = reg.get("respuesta_enviada", "")
+                if msg_pac in ("[Intervención Doctor/Humano]", "[Nota Interna]"):
+                    continue
+                if msg_pac == "[Recordatorio Automático]":
+                    if resp_bot:
+                        interacciones.append(f"Bot (Recordatorio automático de cita): {resp_bot}")
+                    continue
+                interacciones.append(f"Paciente: {msg_pac}\nBot: {resp_bot}")
             return "\n---\n".join(interacciones) or "No hay conversación previa."
         except Exception:
             return "No hay conversación previa."
@@ -406,7 +413,7 @@ async def consultar_ventana_24h_paciente(
 ) -> dict:
     """
     Consulta en Supabase historial el último mensaje entrante real del paciente
-    (excluyendo notas internas, intervenciones humanas y vacíos) para determinar
+    (excluyendo notas internas, intervenciones humanas, recordatorios y vacíos) para determinar
     si la ventana de atención de 24 horas de Meta Cloud API sigue abierta.
     """
     url = f"{Config.SUPABASE_URL}/rest/v1/historial"
@@ -416,6 +423,7 @@ async def consultar_ventana_24h_paciente(
         ("mensaje_paciente", "not.is.null"),
         ("mensaje_paciente", "neq.[Intervención Doctor/Humano]"),
         ("mensaje_paciente", "neq.[Nota Interna]"),
+        ("mensaje_paciente", "neq.[Recordatorio Automático]"),
         ("mensaje_paciente", "neq."),
         ("select", "mensaje_paciente,created_at,is_internal"),
         ("order", "created_at.desc"),
@@ -442,7 +450,11 @@ async def consultar_ventana_24h_paciente(
                 if fila.get("is_internal"):
                     continue
                 msg = (fila.get("mensaje_paciente") or "").strip()
-                if not msg or msg in ("[Intervención Doctor/Humano]", "[Nota Interna]"):
+                if not msg or msg in (
+                    "[Intervención Doctor/Humano]",
+                    "[Nota Interna]",
+                    "[Recordatorio Automático]",
+                ):
                     continue
 
                 created_at_str = fila.get("created_at")
@@ -481,7 +493,7 @@ async def consultar_ventana_24h_paciente(
                 "segundos_restantes": 0,
                 "horas_transcurridas": None,
                 "ultimo_mensaje_at": None,
-            }        
+            }     
                 
 
 async def obtener_respuesta_faq_db(texto_paciente: str, odontologo_id: str = None) -> RespuestaBot | None:

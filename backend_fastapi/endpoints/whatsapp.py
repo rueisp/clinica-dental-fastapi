@@ -1,11 +1,12 @@
 # backend_fastapi/endpoints/whatsapp.py
+import hmac
 import time
 import logging
 from database import get_db
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from dependencies.limites import verificar_permiso
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from services.meta_whatsapp_service import (
@@ -33,6 +34,7 @@ from services.bot_engine_service import (
     verificar_suscripcion_activa_bot,
     consultar_ventana_24h_paciente
 )
+from services.recordatorios_service import ejecutar_recordatorios_citas_manana
 
 logger = logging.getLogger("whatsapp")
 
@@ -590,3 +592,27 @@ async def recibir_webhook_meta(request: Request, db: AsyncSession = Depends(get_
             logger.warning(f"⚠️ [Webhook Meta] No se registró en historial: falló el despacho a {identificador_paciente}")
 
     return {"status": "ok"}
+
+@router.post("/cron/recordatorios-citas")
+async def cron_recordatorios_citas(
+    x_cron_secret: Optional[str] = Header(None, alias="X-Cron-Secret"),
+    db: AsyncSession = Depends(get_db)
+):
+    """Endpoint ejecutado por Google Cloud Scheduler a las 6:00 PM para enviar recordatorios de citas de mañana."""
+    if not Config.CRON_SECRET:
+        raise HTTPException(
+            status_code=500,
+            detail="CRON_SECRET no está configurado en el servidor."
+        )
+
+    if not x_cron_secret or not hmac.compare_digest(x_cron_secret.strip(), Config.CRON_SECRET):
+        raise HTTPException(
+            status_code=401,
+            detail="No autorizado para ejecutar tareas programadas."
+        )
+
+    resumen = await ejecutar_recordatorios_citas_manana(db)
+    return {
+        "success": True,
+        **resumen,
+    }

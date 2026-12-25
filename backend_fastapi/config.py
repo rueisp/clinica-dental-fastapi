@@ -41,6 +41,9 @@ class Config:
     META_WEBHOOK_VERIFY_TOKEN = os.getenv("META_WEBHOOK_VERIFY_TOKEN", "").strip()
     META_GRAPH_VERSION = os.getenv("META_GRAPH_VERSION", "v27.0").strip()
 
+    # 7. Tareas Programadas (Google Cloud Scheduler)
+    CRON_SECRET = os.getenv("CRON_SECRET", "").strip()
+
 def init_cloudinary():
     """Inicializa la configuración global de Cloudinary forzando URLs seguras HTTPS"""
     cloudinary.config(

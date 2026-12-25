@@ -111,6 +111,8 @@ class Cita(Base):
     estado = Column(String(20), default='pendiente')
     is_deleted = Column(Boolean, default=False, nullable=False)
     deleted_at = Column(DateTime(timezone=True), nullable=True)
+    recordatorio_enviado = Column(Boolean, default=False, nullable=False)
+    recordatorio_enviado_at = Column(DateTime, nullable=True)
     
     paciente = relationship('Paciente', back_populates='citas')
     odontologo = relationship('Usuario', back_populates='citas')

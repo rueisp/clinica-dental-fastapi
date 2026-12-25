@@ -335,11 +335,18 @@ async def update_cita(
     if not cita:
         raise HTTPException(status_code=404, detail="Cita no encontrada")
     
+    fecha_anterior = cita.fecha
+    hora_anterior = cita.hora
+    reprogramada = False
+
     if cita_data.fecha:
         try:
-            cita.fecha = datetime.strptime(cita_data.fecha.strip(), '%Y-%m-%d').date()
+            nueva_fecha = datetime.strptime(cita_data.fecha.strip(), '%Y-%m-%d').date()
         except ValueError:
             raise HTTPException(status_code=400, detail="Formato de fecha inválido (use YYYY-MM-DD).")
+        if nueva_fecha != fecha_anterior:
+            reprogramada = True
+        cita.fecha = nueva_fecha
     
     if cita_data.hora:
         try:
@@ -352,7 +359,13 @@ async def update_cita(
                 status_code=400, 
                 detail="El horario permitido de atención es de 08:00 AM a 08:30 PM."
             )
+        if not hora_anterior or (hora_obj.hour, hora_obj.minute) != (hora_anterior.hour, hora_anterior.minute):
+            reprogramada = True
         cita.hora = hora_obj
+
+    if reprogramada:
+        cita.recordatorio_enviado = False
+        cita.recordatorio_enviado_at = None
     
     cita.motivo = cita_data.motivo if cita_data.motivo is not None else cita.motivo
     cita.doctor = cita_data.doctor if cita_data.doctor is not None else cita.doctor
@@ -393,7 +406,6 @@ async def update_cita(
         "success": True,
         "message": "Cita actualizada exitosamente"
     }
-
 
 
 @router.get("/dashboard/home-data")

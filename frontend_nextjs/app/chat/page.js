@@ -9,7 +9,7 @@ import { useUser } from '@/context/UserContext';
 import { 
   Send, Bot, User, Phone, Search, ArrowLeft, ExternalLink, 
   MessageSquare, CheckCheck, RefreshCw, Bell, Smartphone,
-  ChevronLeft, ChevronRight, Lock, Clock, FileText, X, AlertCircle
+  ChevronLeft, ChevronRight, Lock, Clock, FileText, X, AlertCircle, CalendarCheck
 } from 'lucide-react';
 import Link from 'next/link';
 import ModalConexionWhatsapp from '@/components/whatsapp/ModalConexionWhatsapp';
@@ -256,8 +256,10 @@ function ChatContent() {
 
           const esNotaInterna = Boolean(nuevaFila.is_internal) ||
                                 nuevaFila.mensaje_paciente === '[Nota Interna]';
+          const esRecordatorioAuto = nuevaFila.mensaje_paciente === '[Recordatorio Automático]';
           const esMensajePaciente = nuevaFila.mensaje_paciente && 
                                     nuevaFila.mensaje_paciente !== '[Intervención Doctor/Humano]' &&
+                                    !esRecordatorioAuto &&
                                     !esNotaInterna;
 
           if (esMensajePaciente) {
@@ -480,6 +482,7 @@ const consultarVentanaChat = async (numero) => {
     const ultimoMensaje = msgs[msgs.length - 1] || {};
     const infoPaciente = pacientesMap[numero] || pacientesMap[numero.replace(/^57/, '')];
     const esUltimoInterno = Boolean(ultimoMensaje.is_internal) || ultimoMensaje.mensaje_paciente === '[Nota Interna]';
+    const esUltimoRecordatorio = ultimoMensaje.mensaje_paciente === '[Recordatorio Automático]';
     const textoBase = ultimoMensaje.respuesta_enviada || ultimoMensaje.mensaje_paciente || 'Mensaje';
     const cantidadNotas = msgs.filter(
       (m) => Boolean(m.is_internal) || m.mensaje_paciente === '[Nota Interna]'
@@ -495,10 +498,16 @@ const consultarVentanaChat = async (numero) => {
       }
       if (whatsappNombre && whatsappUsername) break;
     }
+    const ultimoTextoFormateado = esUltimoInterno
+      ? `🔒 Nota interna: ${textoBase}`
+      : esUltimoRecordatorio
+        ? `📅 Recordatorio: ${textoBase}`
+        : textoBase;
+
     return {
       numero,
       mensajes: msgs,
-      ultimoTexto: esUltimoInterno ? `🔒 Nota interna: ${textoBase}` : textoBase,
+      ultimoTexto: ultimoTextoFormateado,
       fechaUltimo: ultimoMensaje.created_at,
       paciente: infoPaciente,
       whatsappNombre,
@@ -538,7 +547,12 @@ const consultarVentanaChat = async (numero) => {
       const m = mensajesActivos[i];
       const esNota = Boolean(m.is_internal) || m.mensaje_paciente === '[Nota Interna]';
       const txt = (m.mensaje_paciente || '').trim();
-      if (!esNota && txt && txt !== '[Intervención Doctor/Humano]') {
+      if (
+        !esNota &&
+        txt &&
+        txt !== '[Intervención Doctor/Humano]' &&
+        txt !== '[Recordatorio Automático]'
+      ) {
         const ts = new Date(m.created_at).getTime();
         if (!Number.isNaN(ts)) return ts;
       }
@@ -820,8 +834,9 @@ const consultarVentanaChat = async (numero) => {
 
                   {mensajesMostrados.map((m) => {
                     const esIntervencionHumana = m.mensaje_paciente === '[Intervención Doctor/Humano]';
+                    const esRecordatorioAuto = m.mensaje_paciente === '[Recordatorio Automático]';
                     const esNotaInterna = Boolean(m.is_internal) || m.mensaje_paciente === '[Nota Interna]';
-                    const tieneMensajePaciente = m.mensaje_paciente && !esIntervencionHumana && !esNotaInterna;
+                    const tieneMensajePaciente = m.mensaje_paciente && !esIntervencionHumana && !esRecordatorioAuto && !esNotaInterna;
                     const tieneRespuesta = m.respuesta_enviada && m.respuesta_enviada.trim() !== '';
 
                     return (
@@ -860,14 +875,18 @@ const consultarVentanaChat = async (numero) => {
                               </div>
                             ) : (
                               <div className={`max-w-[85%] sm:max-w-md min-w-0 text-white rounded-2xl rounded-tr-sm p-3.5 shadow-md ${
-                                esIntervencionHumana 
-                                  ? 'bg-blue-600 shadow-blue-100' 
-                                  : 'bg-zinc-950 shadow-gray-200'
+                                esIntervencionHumana
+                                  ? 'bg-blue-600 shadow-blue-100'
+                                  : esRecordatorioAuto
+                                    ? 'bg-emerald-700 shadow-emerald-100'
+                                    : 'bg-zinc-950 shadow-gray-200'
                               }`}>
                                 <div className="flex items-center justify-between gap-2 mb-1 border-b border-white/10 pb-1">
                                   <span className="text-[10px] font-black uppercase tracking-widest flex items-center gap-1 opacity-90">
                                     {esIntervencionHumana ? (
                                       <>👨‍⚕️ Dr. (Respuesta Manual)</>
+                                    ) : esRecordatorioAuto ? (
+                                      <><CalendarCheck size={12} /> Recordatorio Automático</>
                                     ) : (
                                       <><Bot size={12} /> Asistente Virtual (Bot)</>
                                     )}
